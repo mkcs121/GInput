@@ -1,12 +1,27 @@
 package com.jetpiggy.ginput.keyboard
 
+import android.os.Build
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import com.jetpiggy.ginput.settings.CustomThemeSettings
 import com.jetpiggy.ginput.settings.KeyboardTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -25,9 +40,9 @@ data class KeyboardColors(
     val label: Color,
     /** 角落小字、工具列和候選列最右的按鈕。 */
     val secondaryLabel: Color,
-    /** 記憶字的綠色。 */
+    /** 記憶字的藍色（配合品牌鈷藍主題）。 */
     val remembered: Color,
-    /** 記憶字的淺綠底（深色主題是深綠底），候選列和候選字格都用。 */
+    /** 記憶字的淺藍底（深色主題是深藍底），候選列和候選字格都用。 */
     val rememberedChip: Color,
     /** 「空白鍵選中文」模式下，首選字剛好是記憶字時的底色；和首選字的灰底一樣比一般的底色突出一級。 */
     val rememberedChipMarked: Color,
@@ -45,14 +60,29 @@ data class KeyboardColors(
     val preview: Color,
     /** 漸變主題的底色，鋪滿整個鍵盤；這時 background 是漸變最上面的顏色。純色主題是 null。 */
     val gradient: KeyboardGradient? = null,
+    /** 磨砂玻璃主題的材質光澤和邊框；非玻璃主題是 null。 */
+    val glass: KeyboardGlass? = null,
+    /** 自訂主題的相片背景與遮罩；沒有相片時是 null。 */
+    val photo: KeyboardPhotoBackground? = null,
 ) {
     /**
      * 鍵盤底部導航列的圖示（收起鍵盤、切換輸入法等）用深色：鍵盤最底的底色夠淺，深色圖示比白色的對比高。
-     * 漸變主題看最後一個色位，因為漸變由上到下或由左上到右下。
+     * 漸變主題看最後一個色位，因為漸變由上到下或由左上到右下；相片背景則按遮罩深淺決定。
      */
     val darkNavigationIcons: Boolean
-        get() = (gradient?.colors?.last() ?: background).luminance() > DARK_ICON_LUMINANCE
+        get() = when {
+            photo != null -> !photo.darkScrim
+            else -> (gradient?.colors?.last() ?: background).luminance() > DARK_ICON_LUMINANCE
+        }
 }
+
+/** 自訂主題的相片背景：已解碼的圖片加上一層半透明遮罩，確保文字清晰易讀。 */
+@Immutable
+data class KeyboardPhotoBackground(
+    val image: ImageBitmap,
+    val scrimAlpha: Float,
+    val darkScrim: Boolean,
+)
 
 /** WCAG 的相對亮度高過這個值，黑色比白色的對比高。 */
 private const val DARK_ICON_LUMINANCE = 0.179f
@@ -73,14 +103,33 @@ data class KeyboardGradient(val angle: Float, val colors: List<Color>) {
     }
 }
 
+/**
+ * 磨砂玻璃的材質光澤：按鍵頂部的高光、細緻邊框（由左上到右下），以及背景的柔和光暈。
+ */
+@Immutable
+data class KeyboardGlass(
+    /** 按鍵上半部的柔和高光（由上往下漸淡至透明）。 */
+    val sheen: Color,
+    /** 按鍵邊框左上角的亮面高光。 */
+    val borderTop: Color,
+    /** 按鍵邊框右下角的柔和收邊。 */
+    val borderBottom: Color,
+    /** 鍵盤頂部邊緣的一線玻璃反光。 */
+    val topRim: Color,
+    /** 鍵盤背景左上方的柔和霧面光暈。 */
+    val glowPrimary: Color,
+    /** 鍵盤背景右下方的柔和霧面光暈。 */
+    val glowSecondary: Color,
+)
+
 /** 一套主題的淺色和深色兩組顏色。 */
 private class ThemePalette(val light: KeyboardColors, val dark: KeyboardColors)
 
 // 各主題的顏色按 Claude Design 的「GInput 鍵盤設計稿」（GInput Keyboard Themes 頁，2026-10-11）。
-// 「預設」是原來的冷灰；只有淺色的記憶字比設計稿的 #2E7D32 深，首選字有底色時也看得清楚。
-// 記憶字的底色（rememberedChip、rememberedChipMarked）不在設計稿裏：用各主題記憶字的色相計算，
-// 綠字對它至少 4.5:1，和候選列的底色也有明顯分別。
-// 2026-11 加的 20 套按設計稿「GInput 新主題 20 套」的 themes.json；記憶字的底色同樣按色相計算。
+// 「預設」是原來的冷灰；記憶字配合品牌藍色主題改用淺藍底深藍字（深色主題用深藍底淺藍字）。
+// 記憶字的底色（rememberedChip、rememberedChipMarked）按各主題明暗與色調微調，
+// 藍字對它至少 4.5:1（「高對比」至少 7:1），和候選列的底色也有明顯分別。
+// 2026-11 加的 20 套按設計稿「GInput 新主題 20 套」的 themes.json；記憶字同樣採用藍色系並保證對比。
 // 漸變主題的 background 是漸變最上面的顏色；半透明的顏色疊在底色上，對比按每個色位計算。
 // 改了顏色要跑 KeyboardColorsTest，確認對比仍然合格。
 
@@ -92,9 +141,9 @@ private val DefaultPalette = ThemePalette(
         pressedKey = Color(0xFFB4BAC3),
         label = Color(0xFF1B1B1F),
         secondaryLabel = Color(0xFF5E636B),
-        remembered = Color(0xFF1B5E20),
-        rememberedChip = Color(0xFFCFECCB),
-        rememberedChipMarked = Color(0xFFB6D5B2),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFABB1BA),
         divider = Color(0xFFBCC1C9),
         accent = Color(0xFF2F62D1),
@@ -110,9 +159,9 @@ private val DefaultPalette = ThemePalette(
         pressedKey = Color(0xFF55575D),
         label = Color(0xFFE6E6EA),
         secondaryLabel = Color(0xFFA8ACB3),
-        remembered = Color(0xFF81C784),
-        rememberedChip = Color(0xFF1D371F),
-        rememberedChipMarked = Color(0xFF2A4A2C),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0C0D0F),
         divider = Color(0xFF3F4147),
         accent = Color(0xFF8FB2FF),
@@ -131,9 +180,9 @@ private val MilkTeaPalette = ThemePalette(
         pressedKey = Color(0xFFB9A48D),
         label = Color(0xFF2A1F17),
         secondaryLabel = Color(0xFF6B5A4B),
-        remembered = Color(0xFF215C28),
-        rememberedChip = Color(0xFFC4E4C2),
-        rememberedChipMarked = Color(0xFFACCDAB),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFC2B19C),
         divider = Color(0xFFCDBDA9),
         accent = Color(0xFF7A4626),
@@ -149,9 +198,9 @@ private val MilkTeaPalette = ThemePalette(
         pressedKey = Color(0xFF5A4A3E),
         label = Color(0xFFF1E7DB),
         secondaryLabel = Color(0xFFB9A999),
-        remembered = Color(0xFF8FCB8A),
-        rememberedChip = Color(0xFF1E361D),
-        rememberedChipMarked = Color(0xFF2B492A),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0B0806),
         divider = Color(0xFF45392F),
         accent = Color(0xFFEBD5B5),
@@ -170,9 +219,9 @@ private val TramPalette = ThemePalette(
         pressedKey = Color(0xFFB1AA8D),
         label = Color(0xFF16221B),
         secondaryLabel = Color(0xFF5A6157),
-        remembered = Color(0xFF3D5903),
-        rememberedChip = Color(0xFFD5E4B0),
-        rememberedChipMarked = Color(0xFFBCCD93),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFBAB49A),
         divider = Color(0xFFC6C0A6),
         accent = Color(0xFF1D5A3B),
@@ -188,9 +237,9 @@ private val TramPalette = ThemePalette(
         pressedKey = Color(0xFF405048),
         label = Color(0xFFEEEAD9),
         secondaryLabel = Color(0xFFAAB4A9),
-        remembered = Color(0xFFB0D45F),
-        rememberedChip = Color(0xFF2B3416),
-        rememberedChipMarked = Color(0xFF3B4621),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF050806),
         divider = Color(0xFF2F3C35),
         accent = Color(0xFF86CFA2),
@@ -209,9 +258,9 @@ private val HarbourPalette = ThemePalette(
         pressedKey = Color(0xFF93A9C2),
         label = Color(0xFF0F1B2A),
         secondaryLabel = Color(0xFF4A5A6C),
-        remembered = Color(0xFF105A2C),
-        rememberedChip = Color(0xFFC2E5C8),
-        rememberedChipMarked = Color(0xFFA5CBAC),
+        remembered = Color(0xFF123C8C),
+        rememberedChip = Color(0xFFC5DCFF),
+        rememberedChipMarked = Color(0xFFA8CAFF),
         keyShadow = Color(0xFFA0B4CA),
         divider = Color(0xFFAABED4),
         accent = Color(0xFFA2690E),
@@ -227,9 +276,9 @@ private val HarbourPalette = ThemePalette(
         pressedKey = Color(0xFF36476A),
         label = Color(0xFFE3EAF5),
         secondaryLabel = Color(0xFFA2B0C6),
-        remembered = Color(0xFF82C98E),
-        rememberedChip = Color(0xFF1A3620),
-        rememberedChipMarked = Color(0xFF264A2D),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF03060C),
         divider = Color(0xFF26334A),
         accent = Color(0xFFF2B85B),
@@ -248,9 +297,9 @@ private val SakuraPalette = ThemePalette(
         pressedKey = Color(0xFFBDABAE),
         label = Color(0xFF2B1A1F),
         secondaryLabel = Color(0xFF6E5960),
-        remembered = Color(0xFF1E6131),
-        rememberedChip = Color(0xFFC7EACB),
-        rememberedChipMarked = Color(0xFFAED3B2),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFCDB8BC),
         divider = Color(0xFFD7C3C7),
         accent = Color(0xFFB0456A),
@@ -266,9 +315,9 @@ private val SakuraPalette = ThemePalette(
         pressedKey = Color(0xFF59474E),
         label = Color(0xFFF4E7EB),
         secondaryLabel = Color(0xFFC0AAB1),
-        remembered = Color(0xFF8FCB95),
-        rememberedChip = Color(0xFF1B361F),
-        rememberedChipMarked = Color(0xFF284A2C),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0B0607),
         divider = Color(0xFF45363C),
         accent = Color(0xFFF2A9C0),
@@ -287,9 +336,9 @@ private val NeonPalette = ThemePalette(
         pressedKey = Color(0xFFAC9EC3),
         label = Color(0xFF17121F),
         secondaryLabel = Color(0xFF594F69),
-        remembered = Color(0xFF0F5B30),
-        rememberedChip = Color(0xFFBFE4C7),
-        rememberedChipMarked = Color(0xFFA6CEB0),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFB5A9C7),
         divider = Color(0xFFC0B4D2),
         accent = Color(0xFFC0157A),
@@ -305,9 +354,9 @@ private val NeonPalette = ThemePalette(
         pressedKey = Color(0xFF3F394B),
         label = Color(0xFFF2EEF8),
         secondaryLabel = Color(0xFFACA6B9),
-        remembered = Color(0xFF7CDE9E),
-        rememberedChip = Color(0xFF163722),
-        rememberedChipMarked = Color(0xFF214A30),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0D0B11),
         divider = Color(0xFF2A2632),
         accent = Color(0xFFFF4FB0),
@@ -326,9 +375,9 @@ private val SunsetPalette = ThemePalette(
         pressedKey = Color(0xFFE8AEBB),
         label = Color(0xFF2A1630),
         secondaryLabel = Color(0xFF5B3150),
-        remembered = Color(0xFF1B5A27),
-        rememberedChip = Color(0xFFCBEBD1),
-        rememberedChipMarked = Color(0xFFB2D7B9),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0x476B2C4F),
         divider = Color(0x386B2C4F),
         accent = Color(0xFF8A2D6B),
@@ -345,9 +394,9 @@ private val SunsetPalette = ThemePalette(
         pressedKey = Color(0x42FFFFFF),
         label = Color(0xFFFCEEE6),
         secondaryLabel = Color(0xFFD9B9BA),
-        remembered = Color(0xFF8FD69A),
-        rememberedChip = Color(0xFF1C3620),
-        rememberedChipMarked = Color(0xFF28482D),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0x73000000),
         divider = Color(0x24FFFFFF),
         accent = Color(0xFFFFA06C),
@@ -367,9 +416,9 @@ private val AuroraPalette = ThemePalette(
         pressedKey = Color(0xFFB9C4E6),
         label = Color(0xFF141F36),
         secondaryLabel = Color(0xFF454F6B),
-        remembered = Color(0xFF2F5E12),
-        rememberedChip = Color(0xFFD7EBCB),
-        rememberedChipMarked = Color(0xFFC0D7B2),
+        remembered = Color(0xFF123C8C),
+        rememberedChip = Color(0xFFC5DCFF),
+        rememberedChipMarked = Color(0xFFA8CAFF),
         keyShadow = Color(0x3D2A3566),
         divider = Color(0x332A3566),
         accent = Color(0xFF0E6B66),
@@ -386,9 +435,9 @@ private val AuroraPalette = ThemePalette(
         pressedKey = Color(0x3DFFFFFF),
         label = Color(0xFFE8F4F6),
         secondaryLabel = Color(0xFFA9BCD0),
-        remembered = Color(0xFFC3E68B),
-        rememberedChip = Color(0xFF2C361C),
-        rememberedChipMarked = Color(0xFF3C4828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0x73000000),
         divider = Color(0x21FFFFFF),
         accent = Color(0xFF6BE3C6),
@@ -408,9 +457,9 @@ private val SeaSaltPalette = ThemePalette(
         pressedKey = Color(0xFFABD3E6),
         label = Color(0xFF0E2433),
         secondaryLabel = Color(0xFF3F5868),
-        remembered = Color(0xFF1B5E33),
-        rememberedChip = Color(0xFFCBEBD7),
-        rememberedChipMarked = Color(0xFFB2D7BF),
+        remembered = Color(0xFF123C8C),
+        rememberedChip = Color(0xFFC5DCFF),
+        rememberedChipMarked = Color(0xFFA8CAFF),
         keyShadow = Color(0x3D1D4D66),
         divider = Color(0x331D4D66),
         accent = Color(0xFF1468A8),
@@ -427,9 +476,9 @@ private val SeaSaltPalette = ThemePalette(
         pressedKey = Color(0x40FFFFFF),
         label = Color(0xFFE6F4F8),
         secondaryLabel = Color(0xFFA3C4CF),
-        remembered = Color(0xFF93DCA5),
-        rememberedChip = Color(0xFF1C3622),
-        rememberedChipMarked = Color(0xFF284830),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0x73000000),
         divider = Color(0x21FFFFFF),
         accent = Color(0xFF72BCFF),
@@ -449,9 +498,9 @@ private val HoloPalette = ThemePalette(
         pressedKey = Color(0xFFD2C3EA),
         label = Color(0xFF221D38),
         secondaryLabel = Color(0xFF524A6A),
-        remembered = Color(0xFF1C6036),
-        rememberedChip = Color(0xFFCBEBD8),
-        rememberedChipMarked = Color(0xFFB2D7C0),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0x3D4A3D7A),
         divider = Color(0x334A3D7A),
         accent = Color(0xFF5A47C8),
@@ -468,9 +517,9 @@ private val HoloPalette = ThemePalette(
         pressedKey = Color(0x40FFFFFF),
         label = Color(0xFFF4EEFA),
         secondaryLabel = Color(0xFFC9C1D9),
-        remembered = Color(0xFF8EE0A8),
-        rememberedChip = Color(0xFF1C3624),
-        rememberedChipMarked = Color(0xFF284832),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0x73000000),
         divider = Color(0x21FFFFFF),
         accent = Color(0xFFC8B4FF),
@@ -490,9 +539,9 @@ private val RedWhiteBluePalette = ThemePalette(
         pressedKey = Color(0xFF6489CD),
         label = Color(0xFF0A1022),
         secondaryLabel = Color(0xFF3F4A60),
-        remembered = Color(0xFF1A5C2A),
-        rememberedChip = Color(0xFFCBEBD3),
-        rememberedChipMarked = Color(0xFFB2D7BB),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFA9B6CB),
         divider = Color(0xFFB9C4D6),
         accent = Color(0xFFD3242E),
@@ -508,9 +557,9 @@ private val RedWhiteBluePalette = ThemePalette(
         pressedKey = Color(0xFF4A4F5B),
         label = Color(0xFFF3F5FA),
         secondaryLabel = Color(0xFFAEB5C4),
-        remembered = Color(0xFF86D08E),
-        rememberedChip = Color(0xFF1C361F),
-        rememberedChipMarked = Color(0xFF28482C),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF050608),
         divider = Color(0xFF2E323A),
         accent = Color(0xFFFF5A61),
@@ -529,9 +578,9 @@ private val ChaChaanTengPalette = ThemePalette(
         pressedKey = Color(0xFFDDA5B1),
         label = Color(0xFF1E2A25),
         secondaryLabel = Color(0xFF4A5751),
-        remembered = Color(0xFF2F5D0E),
-        rememberedChip = Color(0xFFD9EBCB),
-        rememberedChipMarked = Color(0xFFC1D7B2),
+        remembered = Color(0xFF123C8C),
+        rememberedChip = Color(0xFFC5DCFF),
+        rememberedChipMarked = Color(0xFFA8CAFF),
         keyShadow = Color(0xFF9CC7B4),
         divider = Color(0xFFA3CDBA),
         accent = Color(0xFF0F6A61),
@@ -547,9 +596,9 @@ private val ChaChaanTengPalette = ThemePalette(
         pressedKey = Color(0xFF3E5A54),
         label = Color(0xFFF3EEE4),
         secondaryLabel = Color(0xFFB2C6BF),
-        remembered = Color(0xFFB4DC7A),
-        rememberedChip = Color(0xFF2B361C),
-        rememberedChipMarked = Color(0xFF3B4828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF061512),
         divider = Color(0xFF244039),
         accent = Color(0xFF7FD8BF),
@@ -568,9 +617,9 @@ private val TempleStreetPalette = ThemePalette(
         pressedKey = Color(0xFFDDA48E),
         label = Color(0xFF2A1410),
         secondaryLabel = Color(0xFF664238),
-        remembered = Color(0xFF225A1E),
-        rememberedChip = Color(0xFFCDEBCB),
-        rememberedChipMarked = Color(0xFFB4D7B2),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFD1BC9E),
         divider = Color(0xFFDCC8AA),
         accent = Color(0xFFC9361C),
@@ -586,9 +635,9 @@ private val TempleStreetPalette = ThemePalette(
         pressedKey = Color(0xFF4A302B),
         label = Color(0xFFF8ECDC),
         secondaryLabel = Color(0xFFC7AE99),
-        remembered = Color(0xFF8FD18A),
-        rememberedChip = Color(0xFF1E361C),
-        rememberedChipMarked = Color(0xFF2B4828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF000000),
         divider = Color(0xFF3A2420),
         accent = Color(0xFFEDBE2F),
@@ -607,9 +656,9 @@ private val TaiOPalette = ThemePalette(
         pressedKey = Color(0xFFC99878),
         label = Color(0xFF1B2328),
         secondaryLabel = Color(0xFF454F55),
-        remembered = Color(0xFF1E5A2A),
-        rememberedChip = Color(0xFFCBEBD2),
-        rememberedChipMarked = Color(0xFFB2D7B9),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFF97A6AE),
         divider = Color(0xFF9FAEB6),
         accent = Color(0xFFA7451B),
@@ -625,9 +674,9 @@ private val TaiOPalette = ThemePalette(
         pressedKey = Color(0xFF45545C),
         label = Color(0xFFECEFF0),
         secondaryLabel = Color(0xFFA9B6BC),
-        remembered = Color(0xFF8CCF98),
-        rememberedChip = Color(0xFF1C3620),
-        rememberedChipMarked = Color(0xFF28482E),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF05090B),
         divider = Color(0xFF2A363C),
         accent = Color(0xFFEC8A55),
@@ -646,9 +695,9 @@ private val TaroPalette = ThemePalette(
         pressedKey = Color(0xFFBBA0DA),
         label = Color(0xFF24182F),
         secondaryLabel = Color(0xFF5C4C6B),
-        remembered = Color(0xFF1D5B30),
-        rememberedChip = Color(0xFFCBEBD5),
-        rememberedChipMarked = Color(0xFFB2D7BD),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFD4C8D8),
         divider = Color(0xFFD6CCDC),
         accent = Color(0xFF6D47AE),
@@ -664,9 +713,9 @@ private val TaroPalette = ThemePalette(
         pressedKey = Color(0xFF594C75),
         label = Color(0xFFF3ECFA),
         secondaryLabel = Color(0xFFBDB0CF),
-        remembered = Color(0xFF8FD3A0),
-        rememberedChip = Color(0xFF1C3622),
-        rememberedChipMarked = Color(0xFF284830),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0D0913),
         divider = Color(0xFF3A3049),
         accent = Color(0xFFC8A7F7),
@@ -685,9 +734,9 @@ private val MatchaPalette = ThemePalette(
         pressedKey = Color(0xFFADBE7C),
         label = Color(0xFF1E2410),
         secondaryLabel = Color(0xFF4F583A),
-        remembered = Color(0xFF13563A),
-        rememberedChip = Color(0xFFCBEBDE),
-        rememberedChipMarked = Color(0xFFB2D7C7),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFB7C394),
         divider = Color(0xFFC1CDA0),
         accent = Color(0xFF58761A),
@@ -703,9 +752,9 @@ private val MatchaPalette = ThemePalette(
         pressedKey = Color(0xFF4B5432),
         label = Color(0xFFF1F2E2),
         secondaryLabel = Color(0xFFB6BC9C),
-        remembered = Color(0xFF80D4A2),
-        rememberedChip = Color(0xFF1C3626),
-        rememberedChipMarked = Color(0xFF284835),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF070805),
         divider = Color(0xFF30362A),
         accent = Color(0xFFBFD76E),
@@ -724,9 +773,9 @@ private val MangoSagoPalette = ThemePalette(
         pressedKey = Color(0xFFE8B451),
         label = Color(0xFF2E1D06),
         secondaryLabel = Color(0xFF6A4A1E),
-        remembered = Color(0xFF1D5A24),
-        rememberedChip = Color(0xFFCBEBCF),
-        rememberedChipMarked = Color(0xFFB2D7B6),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFE6C886),
         divider = Color(0xFFEDCF8E),
         accent = Color(0xFFC9405C),
@@ -742,9 +791,9 @@ private val MangoSagoPalette = ThemePalette(
         pressedKey = Color(0xFF58442A),
         label = Color(0xFFFBF0DE),
         secondaryLabel = Color(0xFFC9B38E),
-        remembered = Color(0xFF8FD392),
-        rememberedChip = Color(0xFF1C361D),
-        rememberedChipMarked = Color(0xFF28482A),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0A0703),
         divider = Color(0xFF3A2D18),
         accent = Color(0xFFFFA733),
@@ -763,9 +812,9 @@ private val BlackSesamePalette = ThemePalette(
         pressedKey = Color(0xFF9C948E),
         label = Color(0xFF1C1917),
         secondaryLabel = Color(0xFF4A4440),
-        remembered = Color(0xFF1A5426),
-        rememberedChip = Color(0xFFCBEBD2),
-        rememberedChipMarked = Color(0xFFB2D7B9),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFAEA7A1),
         divider = Color(0xFFB5AEA8),
         accent = Color(0xFF37312D),
@@ -781,9 +830,9 @@ private val BlackSesamePalette = ThemePalette(
         pressedKey = Color(0xFF4A4542),
         label = Color(0xFFEDE8E3),
         secondaryLabel = Color(0xFFABA39C),
-        remembered = Color(0xFF8DC79A),
-        rememberedChip = Color(0xFF1C3622),
-        rememberedChipMarked = Color(0xFF28482F),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF050404),
         divider = Color(0xFF2C2826),
         accent = Color(0xFFD8CFC6),
@@ -802,9 +851,9 @@ private val DeepSeaPalette = ThemePalette(
         pressedKey = Color(0xFF7FAAAE),
         label = Color(0xFF0A2226),
         secondaryLabel = Color(0xFF3B5458),
-        remembered = Color(0xFF2D5C12),
-        rememberedChip = Color(0xFFD7EBCB),
-        rememberedChipMarked = Color(0xFFBFD7B2),
+        remembered = Color(0xFF123C8C),
+        rememberedChip = Color(0xFFC5DCFF),
+        rememberedChipMarked = Color(0xFFA8CAFF),
         keyShadow = Color(0xFF9DBFC1),
         divider = Color(0xFFA3C4C6),
         accent = Color(0xFF0D4E5B),
@@ -820,9 +869,9 @@ private val DeepSeaPalette = ThemePalette(
         pressedKey = Color(0xFF1E4A53),
         label = Color(0xFFE2F2F3),
         secondaryLabel = Color(0xFF97B9BE),
-        remembered = Color(0xFFB2DE7F),
-        rememberedChip = Color(0xFF2A361C),
-        rememberedChipMarked = Color(0xFF394828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF000608),
         divider = Color(0xFF123137),
         accent = Color(0xFF5FC6E9),
@@ -841,9 +890,9 @@ private val MaplePalette = ThemePalette(
         pressedKey = Color(0xFFC0855A),
         label = Color(0xFF2B160C),
         secondaryLabel = Color(0xFF64402C),
-        remembered = Color(0xFF245818),
-        rememberedChip = Color(0xFFD1EBCB),
-        rememberedChipMarked = Color(0xFFB9D7B2),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFCFAA84),
         divider = Color(0xFFD7B590),
         accent = Color(0xFF9C2228),
@@ -859,9 +908,9 @@ private val MaplePalette = ThemePalette(
         pressedKey = Color(0xFF573829),
         label = Color(0xFFF7E8DC),
         secondaryLabel = Color(0xFFC4A693),
-        remembered = Color(0xFF9AD08A),
-        rememberedChip = Color(0xFF22361C),
-        rememberedChipMarked = Color(0xFF304828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF080402),
         divider = Color(0xFF3A251B),
         accent = Color(0xFFEE5D40),
@@ -880,9 +929,9 @@ private val FirstSnowPalette = ThemePalette(
         pressedKey = Color(0xFFC0CFDE),
         label = Color(0xFF13202D),
         secondaryLabel = Color(0xFF4E5D6C),
-        remembered = Color(0xFF1B5A30),
-        rememberedChip = Color(0xFFCBEBD6),
-        rememberedChipMarked = Color(0xFFB2D7BE),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFFC9D6E2),
         divider = Color(0xFFD3DDE7),
         accent = Color(0xFF3F7598),
@@ -898,9 +947,9 @@ private val FirstSnowPalette = ThemePalette(
         pressedKey = Color(0xFF56626F),
         label = Color(0xFFEEF3F8),
         secondaryLabel = Color(0xFFAEBBC8),
-        remembered = Color(0xFF8DD3A0),
-        rememberedChip = Color(0xFF1C3623),
-        rememberedChipMarked = Color(0xFF284831),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0E1217),
         divider = Color(0xFF353E49),
         accent = Color(0xFFCFE4F6),
@@ -919,9 +968,9 @@ private val BeachPalette = ThemePalette(
         pressedKey = Color(0xFFC6AE7C),
         label = Color(0xFF2A2212),
         secondaryLabel = Color(0xFF5F5134),
-        remembered = Color(0xFF245A1F),
-        rememberedChip = Color(0xFFCEEBCB),
-        rememberedChipMarked = Color(0xFFB5D7B2),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFD2BF97),
         divider = Color(0xFFD8C59D),
         accent = Color(0xFF08757B),
@@ -937,9 +986,9 @@ private val BeachPalette = ThemePalette(
         pressedKey = Color(0xFF524934),
         label = Color(0xFFF7F0E1),
         secondaryLabel = Color(0xFFC1B59B),
-        remembered = Color(0xFF93D59A),
-        rememberedChip = Color(0xFF1C361F),
-        rememberedChipMarked = Color(0xFF28482C),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF090805),
         divider = Color(0xFF373022),
         accent = Color(0xFFE6C27A),
@@ -958,9 +1007,9 @@ private val HighContrastPalette = ThemePalette(
         pressedKey = Color(0xFFA3A3A3),
         label = Color(0xFF000000),
         secondaryLabel = Color(0xFF1F1F1F),
-        remembered = Color(0xFF063A0C),
-        rememberedChip = Color(0xFFCBEBCF),
-        rememberedChipMarked = Color(0xFFB2D7B6),
+        remembered = Color(0xFF0A2463),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
         keyShadow = Color(0xFF000000),
         divider = Color(0xFF000000),
         accent = Color(0xFF000000),
@@ -976,9 +1025,9 @@ private val HighContrastPalette = ThemePalette(
         pressedKey = Color(0xFF525252),
         label = Color(0xFFFFFFFF),
         secondaryLabel = Color(0xFFE6E6E6),
-        remembered = Color(0xFF86F592),
-        rememberedChip = Color(0xFF1C361F),
-        rememberedChipMarked = Color(0xFF28482C),
+        remembered = Color(0xFFB5D8FF),
+        rememberedChip = Color(0xFF142742),
+        rememberedChipMarked = Color(0xFF1D385E),
         keyShadow = Color(0xFF8A8A8A),
         divider = Color(0xFF8A8A8A),
         accent = Color(0xFFFFD400),
@@ -997,9 +1046,9 @@ private val InkPalette = ThemePalette(
         pressedKey = Color(0xFFBFB7A8),
         label = Color(0xFF141312),
         secondaryLabel = Color(0xFF4A4641),
-        remembered = Color(0xFF1F5524),
-        rememberedChip = Color(0xFFCBEBCE),
-        rememberedChipMarked = Color(0xFFB2D7B5),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFC4BCAD),
         divider = Color(0xFFCFC8BA),
         accent = Color(0xFFAD231B),
@@ -1015,9 +1064,9 @@ private val InkPalette = ThemePalette(
         pressedKey = Color(0xFF45433F),
         label = Color(0xFFF3EFE7),
         secondaryLabel = Color(0xFFADA89F),
-        remembered = Color(0xFF91CF95),
-        rememberedChip = Color(0xFF1C361D),
-        rememberedChipMarked = Color(0xFF28482A),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF030303),
         divider = Color(0xFF2D2C2A),
         accent = Color(0xFFE8604F),
@@ -1036,9 +1085,9 @@ private val RetroPalette = ThemePalette(
         pressedKey = Color(0xFF8E8778),
         label = Color(0xFF1C1B17),
         secondaryLabel = Color(0xFF4E4A40),
-        remembered = Color(0xFF1E5A22),
-        rememberedChip = Color(0xFFCBEBCD),
-        rememberedChipMarked = Color(0xFFB2D7B4),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFB3A88F),
         divider = Color(0xFFBDB39B),
         accent = Color(0xFF35332F),
@@ -1054,9 +1103,9 @@ private val RetroPalette = ThemePalette(
         pressedKey = Color(0xFF1E3C24),
         label = Color(0xFF7CFF8A),
         secondaryLabel = Color(0xFF45C860),
-        remembered = Color(0xFFD2FFC2),
-        rememberedChip = Color(0xFF23361C),
-        rememberedChipMarked = Color(0xFF314828),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF000000),
         divider = Color(0xFF173320),
         accent = Color(0xFF7CFF8A),
@@ -1075,9 +1124,9 @@ private val MorandiPalette = ThemePalette(
         pressedKey = Color(0xFFA3AEA7),
         label = Color(0xFF232523),
         secondaryLabel = Color(0xFF545854),
-        remembered = Color(0xFF285A30),
-        rememberedChip = Color(0xFFCBEBD0),
-        rememberedChipMarked = Color(0xFFB2D7B8),
+        remembered = Color(0xFF1A3F7A),
+        rememberedChip = Color(0xFFD2E2F5),
+        rememberedChipMarked = Color(0xFFB6CEE8),
         keyShadow = Color(0xFFBAB4AD),
         divider = Color(0xFFC3BDB6),
         accent = Color(0xFF56707F),
@@ -1093,9 +1142,9 @@ private val MorandiPalette = ThemePalette(
         pressedKey = Color(0xFF525654),
         label = Color(0xFFECEBE8),
         secondaryLabel = Color(0xFFAFB2AE),
-        remembered = Color(0xFF9CC8A0),
-        rememberedChip = Color(0xFF1C361E),
-        rememberedChipMarked = Color(0xFF28482B),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
         keyShadow = Color(0xFF0B0C0B),
         divider = Color(0xFF343634),
         accent = Color(0xFFA9BCC9),
@@ -1105,10 +1154,270 @@ private val MorandiPalette = ThemePalette(
         preview = Color(0xFF474A48),
     ),
 )
-/** theme 的淺色或深色那組顏色。 */
+
+/** 動態調色在 Android 12 以下（或非 UI 環境）的回退色板，仿 Material You 柔和藍灰。 */
+private val MonetFallbackPalette = ThemePalette(
+    light = KeyboardColors(
+        background = Color(0xFFEBEFF7),
+        key = Color(0xFFFFFFFF),
+        functionKey = Color(0xFFD6E2F5),
+        pressedKey = Color(0xFFC0D2EE),
+        label = Color(0xFF191C22),
+        secondaryLabel = Color(0xFF444B57),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
+        keyShadow = Color(0xFFC2C9D6),
+        divider = Color(0xFFC5CCD9),
+        accent = Color(0xFF345DA8),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xFFD8E2FF),
+        onAccentSoft = Color(0xFF001A41),
+        preview = Color(0xFFFFFFFF),
+    ),
+    dark = KeyboardColors(
+        background = Color(0xFF111318),
+        key = Color(0xFF282B33),
+        functionKey = Color(0xFF1E222B),
+        pressedKey = Color(0xFF3A4152),
+        label = Color(0xFFE2E5EE),
+        secondaryLabel = Color(0xFFC2C7D4),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
+        keyShadow = Color(0xFF07080B),
+        divider = Color(0xFF3E424D),
+        accent = Color(0xFFAEC6FF),
+        onAccent = Color(0xFF002E6A),
+        accentSoft = Color(0xFF1A438A),
+        onAccentSoft = Color(0xFFD8E2FF),
+        preview = Color(0xFF343842),
+    ),
+)
+
+private val FrostedGlassPalette = ThemePalette(
+    light = KeyboardColors(
+        background = Color(0xFFD9E7F6),
+        key = Color(0xA8FFFFFF),
+        functionKey = Color(0x5EE4EFFC),
+        pressedKey = Color(0xE6FFFFFF),
+        label = Color(0xFF0F1D30),
+        secondaryLabel = Color(0xFF3D5068),
+        remembered = Color(0xFF143E91),
+        rememberedChip = Color(0xD9CEE3FF),
+        rememberedChipMarked = Color(0xE6B3D1FF),
+        keyShadow = Color(0x332A4A73),
+        divider = Color(0x3838567A),
+        accent = Color(0xFF1A65D6),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xBDD6E7FF),
+        onAccentSoft = Color(0xFF0E3F91),
+        preview = Color(0xF2F7FBFF),
+        gradient = KeyboardGradient(
+            angle = 135f,
+            colors = listOf(Color(0xFFD9E7F6), Color(0xFFE9F0FA), Color(0xFFE3E4F8), Color(0xFFD2ECF2)),
+        ),
+        glass = KeyboardGlass(
+            sheen = Color(0x88FFFFFF),
+            borderTop = Color(0xE0FFFFFF),
+            borderBottom = Color(0x476B92C4),
+            topRim = Color(0xCCFFFFFF),
+            glowPrimary = Color(0x4DFFFFFF),
+            glowSecondary = Color(0x3386D4F4),
+        ),
+    ),
+    dark = KeyboardColors(
+        background = Color(0xFF111214),
+        key = Color(0x26FFFFFF),
+        functionKey = Color(0x14FFFFFF),
+        pressedKey = Color(0x42FFFFFF),
+        label = Color(0xFFF3F4F6),
+        secondaryLabel = Color(0xFFBCBEC4),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xCC192F4D),
+        rememberedChipMarked = Color(0xE623416B),
+        keyShadow = Color(0x80000000),
+        divider = Color(0x26FFFFFF),
+        accent = Color(0xFFD6D8DE),
+        onAccent = Color(0xFF121316),
+        accentSoft = Color(0x664A4D55),
+        onAccentSoft = Color(0xFFF3F4F6),
+        preview = Color(0xEB2C2E33),
+        gradient = KeyboardGradient(
+            angle = 135f,
+            colors = listOf(Color(0xFF111214), Color(0xFF1B1C1F), Color(0xFF222428), Color(0xFF141518)),
+        ),
+        glass = KeyboardGlass(
+            sheen = Color(0x24FFFFFF),
+            borderTop = Color(0x59FFFFFF),
+            borderBottom = Color(0x1AFFFFFF),
+            topRim = Color(0x47FFFFFF),
+            glowPrimary = Color(0x1CFFFFFF),
+            glowSecondary = Color(0x14B8BCC4),
+        ),
+    ),
+)
+
+/** 將 Android Monet（Material 3）動態色板對應到鍵盤顏色。 */
+internal fun monetKeyboardColors(scheme: ColorScheme, dark: Boolean): KeyboardColors = if (dark) {
+    KeyboardColors(
+        background = scheme.surfaceContainerLowest,
+        key = scheme.surfaceContainerHigh,
+        functionKey = scheme.surfaceContainer,
+        pressedKey = lerp(scheme.surfaceContainerHighest, scheme.primary, 0.18f),
+        label = scheme.onSurface,
+        secondaryLabel = scheme.onSurfaceVariant,
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
+        keyShadow = lerp(scheme.surfaceContainerLowest, Color.Black, 0.65f),
+        divider = scheme.outlineVariant,
+        accent = scheme.primary,
+        onAccent = scheme.onPrimary,
+        accentSoft = scheme.primaryContainer,
+        onAccentSoft = scheme.onPrimaryContainer,
+        preview = scheme.surfaceContainerHighest,
+    )
+} else {
+    KeyboardColors(
+        background = scheme.surfaceContainer,
+        key = scheme.surfaceContainerLowest,
+        functionKey = scheme.secondaryContainer,
+        pressedKey = lerp(scheme.secondaryContainer, scheme.primary, 0.16f),
+        label = scheme.onSurface,
+        secondaryLabel = scheme.onSurfaceVariant,
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
+        keyShadow = scheme.outlineVariant,
+        divider = scheme.outlineVariant,
+        accent = scheme.primary,
+        onAccent = scheme.onPrimary,
+        accentSoft = scheme.primaryContainer,
+        onAccentSoft = scheme.onPrimaryContainer,
+        preview = scheme.surfaceContainerLowest,
+    )
+}
+
+/** 自訂主題的預設靜態色板（未套用使用者自訂數值時或純單元測試用）。 */
+private val CustomFallbackPalette = ThemePalette(
+    light = KeyboardColors(
+        background = Color(0xFFE4E9F2),
+        key = Color(0xFFFFFFFF),
+        functionKey = Color(0xFFCCD5E4),
+        pressedKey = Color(0xFFB5C2D6),
+        label = Color(0xFF171D26),
+        secondaryLabel = Color(0xFF4A5568),
+        remembered = Color(0xFF1E40AF),
+        rememberedChip = Color(0xFFDBEAFE),
+        rememberedChipMarked = Color(0xFFBFDBFE),
+        keyShadow = Color(0xFFB4BFCE),
+        divider = Color(0xFFC1CBD9),
+        accent = Color(0xFF2B60C9),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xFFD5E3FA),
+        onAccentSoft = Color(0xFF184499),
+        preview = Color(0xFFFFFFFF),
+    ),
+    dark = KeyboardColors(
+        background = Color(0xFF1F2430),
+        key = Color(0xFF343B4D),
+        functionKey = Color(0xFF282E3D),
+        pressedKey = Color(0xFF4B556E),
+        label = Color(0xFFF0F3F9),
+        secondaryLabel = Color(0xFFB2BCCF),
+        remembered = Color(0xFF93C5FD),
+        rememberedChip = Color(0xFF1A3154),
+        rememberedChipMarked = Color(0xFF244370),
+        keyShadow = Color(0xFF0D1017),
+        divider = Color(0xFF3B4357),
+        accent = Color(0xFF6B9EFF),
+        onAccent = Color(0xFF0A1D42),
+        accentSoft = Color(0xFF273A61),
+        onAccentSoft = Color(0xFFC4DAFF),
+        preview = Color(0xFF424B61),
+    ),
+)
+
+/** 由使用者自訂的配色與相片背景組合 KeyboardColors，並自動計算可讀文字顏色與衍生色。 */
+internal fun customKeyboardColors(
+    custom: CustomThemeSettings,
+    photo: KeyboardPhotoBackground? = null,
+): KeyboardColors {
+    val bg = Color(custom.backgroundArgb)
+    val rawKey = Color(custom.keyArgb)
+    val rawFn = Color(custom.functionKeyArgb)
+    val accent = Color(custom.accentArgb)
+    val keyAlpha = (custom.keyAlphaPercent.coerceIn(CustomThemeSettings.MIN_KEY_ALPHA, CustomThemeSettings.MAX_KEY_ALPHA)) / 100f
+    val fnAlpha = (keyAlpha * 0.88f).coerceIn(0.15f, 1f)
+    val key = rawKey.copy(alpha = keyAlpha)
+    val functionKey = rawFn.copy(alpha = fnAlpha)
+    // 判斷畫面整體偏深或偏淺，自動挑選高對比文字顏色。
+    val darkSurface = if (photo != null) photo.darkScrim else bg.luminance() <= DARK_ICON_LUMINANCE
+    val label = if (darkSurface) Color(0xFFF3F4F6) else Color(0xFF191C22)
+    val secondaryLabel = if (darkSurface) Color(0xFFC4C9D4) else Color(0xFF4A505C)
+    val pressedKey = if (darkSurface) {
+        lerp(rawKey, Color.White, 0.24f).copy(alpha = (keyAlpha + 0.16f).coerceAtMost(1f))
+    } else {
+        lerp(rawKey, Color.Black, 0.18f).copy(alpha = (keyAlpha + 0.16f).coerceAtMost(1f))
+    }
+    val onAccent = if (accent.luminance() > DARK_ICON_LUMINANCE) Color(0xFF141820) else Color(0xFFFFFFFF)
+    val accentSoft = if (darkSurface) lerp(bg, accent, 0.32f) else lerp(Color.White, accent, 0.22f)
+    val onAccentSoft = if (accentSoft.luminance() > DARK_ICON_LUMINANCE) {
+        lerp(accent, Color.Black, 0.35f)
+    } else {
+        lerp(accent, Color.White, 0.65f)
+    }
+    val glass = if (custom.frostedGlass) {
+        if (darkSurface) {
+            KeyboardGlass(
+                sheen = Color(0x28FFFFFF),
+                borderTop = Color(0x66FFFFFF),
+                borderBottom = Color(0x1FFFFFFF),
+                topRim = Color(0x4DFFFFFF),
+                glowPrimary = Color(0x18FFFFFF),
+                glowSecondary = accent.copy(alpha = 0.12f),
+            )
+        } else {
+            KeyboardGlass(
+                sheen = Color(0x7AFFFFFF),
+                borderTop = Color(0xD9FFFFFF),
+                borderBottom = Color(0x3D1E293B),
+                topRim = Color(0xB8FFFFFF),
+                glowPrimary = Color(0x3DFFFFFF),
+                glowSecondary = accent.copy(alpha = 0.14f),
+            )
+        }
+    } else {
+        null
+    }
+    return KeyboardColors(
+        background = bg,
+        key = key,
+        functionKey = functionKey,
+        pressedKey = pressedKey,
+        label = label,
+        secondaryLabel = secondaryLabel,
+        remembered = if (darkSurface) Color(0xFF93C5FD) else Color(0xFF1E40AF),
+        rememberedChip = if (darkSurface) Color(0xD9193052) else Color(0xE6DBEAFE),
+        rememberedChipMarked = if (darkSurface) Color(0xEB22406B) else Color(0xF2BFDBFE),
+        keyShadow = if (darkSurface) Color(0x73000000) else Color(0x38000000),
+        divider = if (darkSurface) Color(0x33FFFFFF) else Color(0x33000000),
+        accent = accent,
+        onAccent = onAccent,
+        accentSoft = accentSoft,
+        onAccentSoft = onAccentSoft,
+        preview = if (darkSurface) lerp(rawKey, Color.White, 0.12f).copy(alpha = 0.96f) else rawKey.copy(alpha = 0.96f),
+        glass = glass,
+        photo = photo,
+    )
+}
+
+/** theme 的淺色或深色那組顏色；在 Android 12 或以上的 UI 內，動態調色與自訂主題請用 rememberColors。 */
 internal fun KeyboardTheme.colors(dark: Boolean): KeyboardColors {
     val palette = when (this) {
         KeyboardTheme.Default -> DefaultPalette
+        KeyboardTheme.Monet -> MonetFallbackPalette
         KeyboardTheme.MilkTea -> MilkTeaPalette
         KeyboardTheme.Tram -> TramPalette
         KeyboardTheme.Harbour -> HarbourPalette
@@ -1134,6 +1443,43 @@ internal fun KeyboardTheme.colors(dark: Boolean): KeyboardColors {
         KeyboardTheme.Ink -> InkPalette
         KeyboardTheme.Retro -> RetroPalette
         KeyboardTheme.Morandi -> MorandiPalette
+        KeyboardTheme.FrostedGlass -> FrostedGlassPalette
+        KeyboardTheme.Custom -> CustomFallbackPalette
     }
     return if (dark) palette.dark else palette.light
+}
+
+/** 在 Compose UI 裏取得主題顏色：動態調色讀取系統 Monet 色板，自訂主題套用自選配色與相片背景。 */
+@Composable
+internal fun KeyboardTheme.rememberColors(
+    dark: Boolean,
+    customTheme: CustomThemeSettings = CustomThemeSettings(),
+): KeyboardColors {
+    if (this == KeyboardTheme.Custom) {
+        val context = LocalContext.current
+        val bitmap by produceState<ImageBitmap?>(initialValue = null, customTheme.photoVersion) {
+            value = if (customTheme.hasPhoto) {
+                withContext(Dispatchers.IO) { ThemePhotoFile.loadBitmap(context) }
+            } else {
+                null
+            }
+        }
+        val photo = bitmap?.let {
+            KeyboardPhotoBackground(
+                image = it,
+                scrimAlpha = customTheme.photoScrimPercent / 100f,
+                darkScrim = customTheme.photoDarkScrim,
+            )
+        }
+        return remember(customTheme, photo) { customKeyboardColors(customTheme, photo) }
+    }
+    if (this == KeyboardTheme.Monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        return remember(context, configuration, dark) {
+            val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            monetKeyboardColors(scheme, dark)
+        }
+    }
+    return colors(dark)
 }

@@ -68,6 +68,7 @@ internal fun CandidateGrid(
                 stateDescription = listOfNotNull(if (candidate.remembered) remembered else null, if (framed) current else null)
                     .joinToString(", ")
                     .ifEmpty { null },
+                glass = colors.glass,
             ) {
                 Text(
                     text = candidate.text,
@@ -89,6 +90,7 @@ internal fun CandidateGrid(
                     pressedColor = colors.pressedKey,
                     description = text,
                     onTap = { onKey(KeyAction.PickTranslation(text)) },
+                    glass = colors.glass,
                 ) {
                     Text(text = text, color = colors.label, fontSize = dimensions.candidateSize)
                 }

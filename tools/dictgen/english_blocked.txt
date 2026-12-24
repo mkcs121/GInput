@@ -6,13 +6,13 @@
 # 只在不會誤中正常詞時才用 *：例如 cum 不可以寫成 *cum*（document），coon 不可以寫成 *coon*（raccoon）。
 
 # 粗口
-*fuck* *shit* *cunt* *bitch* *asshole* *arsehole* *dickhead* cocksucker* wank* twat twats
-bastard bastards ass arse dick dicks cock cocks prick pricks pussy pussies bollocks
+# *fuck* *shit* *cunt* *bitch* *asshole* *arsehole* *dickhead* cocksucker* wank* twat twats
+# bastard bastards ass arse dick dicks cock cocks prick pricks pussy pussies bollocks
 
 # 色情字眼
-porn porno pornos *slut* *whore* *dildo* cum jizz* tits titty titties boobs boobies
+# porn porno pornos *slut* *whore* *dildo* cum jizz* tits titty titties boobs boobies
 
 # 侮辱字眼
-*nigger* nigga niggas niggaz negro negroes *faggot* fag fags dyke dykes homo homos tranny trannies
-retard retards retarded chink chinks gook gooks jap japs spic spics kike kikes
-wetback wetbacks paki pakis coon coons chinaman chinamen
+# *nigger* nigga niggas niggaz negro negroes *faggot* fag fags dyke dykes homo homos tranny trannies
+# retard retards retarded chink chinks gook gooks jap japs spic spics kike kikes
+# wetback wetbacks paki pakis coon coons chinaman chinamen

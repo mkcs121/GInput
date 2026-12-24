@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -49,19 +50,26 @@ import com.jetpiggy.ginput.typing.PunctuationKey
 import com.jetpiggy.ginput.typing.ShiftState
 import com.jetpiggy.ginput.usagestats.UsageEvent
 
-private enum class Page { Letters, Symbols, MoreSymbols, Emoji, Clipboard, Handwriting, Translate, Rewrite }
+internal enum class Page { Letters, Symbols, MoreSymbols, Emoji, Clipboard, Handwriting, Translate, Rewrite }
+
+/** 鍵盤隱藏或收起後，下次喚起時應顯示的頁面：符號頁與表情符號頁一律回到主頁字母鍵盤，其餘面板維持原本行為。 */
+internal fun Page.afterKeyboardHidden(): Page = when (this) {
+    Page.Symbols, Page.MoreSymbols, Page.Emoji -> Page.Letters
+    else -> this
+}
 
 /** 123 頁的兩組符號。以半形寫的 ! ? : ; ( ) ~ 按智能全形標點出全形或半形，見 PunctuationKey。 */
-private val CommonSymbols = listOf(
+internal val CommonSymbols = listOf(
     listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-    listOf("@", "#", "\$", "%", "&", "-", "+", "(", ")"),
-    listOf("*", "\"", "/", ":", "^", "!", "?"),
+    listOf("@", "#", "\$", "%", "^", "&", "*", "-", "_", "+", "="),
+    listOf("(", ")", "[", "]", "{", "}", "<", ">", "/", "\\", "|"),
+    listOf("\"", "'", "`", ":", ";", "~", "!", "?"),
 )
 
-private val MoreSymbols = listOf(
+internal val MoreSymbols = listOf(
     listOf("、", "「", "」", "『", "』", "《", "》", "……", "——", "·"),
-    listOf("'", "\\", "_", "=", "[", "]", "{", "}", "<", ">"),
-    listOf("~", ";", "|", "`", "°", "€", "£"),
+    listOf("【", "】", "〈", "〉", "“", "”", "‘", "’", "×", "÷"),
+    listOf("°", "€", "£", "¥", "±", "©", "™"),
 )
 
 @Composable
@@ -141,7 +149,7 @@ fun KeyboardScreen(
             },
             onSaveHeight = { onKey(KeyAction.SetKeyboardHeight(landscape, it)) },
             onSaveSplit = { enabled, gapPercent -> onKey(KeyAction.SetSplitKeyboard(enabled, gapPercent)) },
-            colors = settings.theme.colors(dark),
+            colors = settings.theme.rememberColors(dark, settings.customTheme),
         )
     }
 }
@@ -178,8 +186,11 @@ private fun KeyboardContent(
     colors: KeyboardColors,
 ) {
     val previews = LocalKeyPreview.current
-    // 換了文字框就回到字母頁。
+    // 換了文字框就回到字母頁；收起或隱藏鍵盤時，符號頁與表情符號頁也會回到字母頁。
     var page by remember(field) { mutableStateOf(Page.Letters) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        page = page.afterKeyboardHidden()
+    }
     var menu by remember(field) { mutableStateOf<BarMenu?>(null) }
     // 組字一變（包括選了字），候選字格和長按後的確認就收起。
     var gridOpen by remember(state.composition) { mutableStateOf(false) }
@@ -352,6 +363,7 @@ private fun KeyboardContent(
                             handwritingTool = handwritingEnabled && field != FieldKind.Password,
                             chineseTools = field.allowsChinese,
                             simplifiedChinese = simplifiedChinese,
+                            toolbarButtons = settings.visibleToolbarButtons,
                             handwritingCandidates = if (inHandwriting) handwriting.candidates else emptyList(),
                             radicals = settings.radicals,
                             colors = colors,
@@ -466,7 +478,7 @@ private fun KeyboardContent(
                                         ),
                                 ) {
                                     when (page) {
-                                        Page.Symbols -> FillRows(keyArea) {
+                                        Page.Symbols -> FillRows(keyArea, rowCount = CommonSymbols.size) {
                                             SymbolRows(
                                                 rows = CommonSymbols,
                                                 state = state,
@@ -478,7 +490,7 @@ private fun KeyboardContent(
                                                 onSwitch = { page = Page.MoreSymbols },
                                             )
                                         }
-                                        Page.MoreSymbols -> FillRows(keyArea) {
+                                        Page.MoreSymbols -> FillRows(keyArea, rowCount = MoreSymbols.size) {
                                             SymbolRows(
                                                 rows = MoreSymbols,
                                                 state = state,
@@ -533,12 +545,12 @@ internal fun TypingKeys(slide: CursorSlide, content: @Composable () -> Unit) {
     )
 }
 
-/** 123 頁只有三行符號，加上最底一行；開了數字行時三行符號加高，令按鍵區的高度和字母頁一樣。 */
+/** 123 頁按實際行數（常用 4 行、更多 3 行）平分最底一行以上的空間，令按鍵區總高度和字母頁一致，切換時不跳動。 */
 @Composable
-private fun FillRows(keyArea: Dp, content: @Composable () -> Unit) {
+private fun FillRows(keyArea: Dp, rowCount: Int, content: @Composable () -> Unit) {
     val dimensions = LocalKeyboardDimensions.current
     CompositionLocalProvider(
-        LocalKeyboardDimensions provides dimensions.copy(rowHeight = (keyArea - dimensions.rowHeight) / 3f),
+        LocalKeyboardDimensions provides dimensions.copy(rowHeight = (keyArea - dimensions.rowHeight) / rowCount.toFloat()),
         content = content,
     )
 }
@@ -680,8 +692,42 @@ private fun RowScope.ShiftKey(
 
 /** 功能鍵上的文字，例如「123」「ABC」「全形」。 */
 @Composable
-private fun FunctionLabel(text: String, colors: KeyboardColors) {
-    KeyLabel(text, colors, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+private fun FunctionLabel(text: String, colors: KeyboardColors, fontSize: TextUnit = 15.sp) {
+    KeyLabel(text, colors, fontSize = fontSize, fontWeight = FontWeight.Medium)
+}
+
+/** 符號行按鍵數較密時（超過 10 個或末行超過 7 個）收窄水平間距，讓鍵面更寬敞好按。 */
+internal fun symbolKeyPaddingX(keyCount: Int, isLastRow: Boolean = false): Dp =
+    if (keyCount > 10 || (isLastRow && keyCount > 7)) 2.dp else KeyPaddingX
+
+/** 符號行較矮時（例如關了數字行的 4 行常用頁或手機打橫）收窄垂直間距，保留足夠鍵面高度。 */
+internal fun symbolKeyPaddingY(rowHeight: Dp): Dp = when {
+    rowHeight < 34.dp -> 2.dp
+    rowHeight < 46.dp -> 3.dp
+    else -> KeyPaddingY
+}
+
+/** 符號字級隨行高與該行按鍵密度縮放，避免窄鍵或矮行裁字。 */
+internal fun symbolFontSize(shown: String, rowHeight: Dp, keyCount: Int): TextUnit {
+    val paddingY = symbolKeyPaddingY(rowHeight)
+    val face = (rowHeight - paddingY * 2).coerceAtLeast(16.dp)
+    val standardFace = PortraitDimensions.rowHeight - KeyPaddingY * 2
+    val ratio = (face / standardFace).coerceAtMost(1f)
+    val multiChar = shown.length > 1
+    val base = when {
+        multiChar -> 14f
+        keyCount > 10 -> 19f
+        else -> 20f
+    }
+    val minSize = if (multiChar) 11f else 13f
+    return (base * ratio).coerceAtLeast(minSize).sp
+}
+
+/** 符號頁左下角切換鍵（「更多」／「常用」）的字級。 */
+internal fun symbolFunctionFontSize(rowHeight: Dp): TextUnit = when {
+    rowHeight < 36.dp -> 13.sp
+    rowHeight < 46.dp -> 14.sp
+    else -> 15.sp
 }
 
 @Composable
@@ -695,36 +741,58 @@ private fun SymbolRows(
     onKey: (KeyAction) -> Unit,
     onSwitch: () -> Unit,
 ) {
+    val rowHeight = LocalKeyboardDimensions.current.rowHeight
+    val paddingY = symbolKeyPaddingY(rowHeight)
+    val switchFontSize = symbolFunctionFontSize(rowHeight)
+
     @Composable
-    fun RowScope.switchKey(weight: Float) {
-        Key(colors, weight = weight, description = switchDescription, style = KeyStyle.Function, onTap = onSwitch) {
-            FunctionLabel(switchLabel, colors)
+    fun RowScope.switchKey(weight: Float, paddingX: Dp) {
+        Key(
+            colors,
+            weight = weight,
+            description = switchDescription,
+            style = KeyStyle.Function,
+            onTap = onSwitch,
+            paddingX = paddingX,
+            paddingY = paddingY,
+        ) {
+            FunctionLabel(switchLabel, colors, fontSize = switchFontSize)
         }
     }
 
     @Composable
-    fun RowScope.symbolKeys(symbols: List<String>) {
+    fun RowScope.symbolKeys(symbols: List<String>, rowKeyCount: Int, paddingX: Dp) {
         for (symbol in symbols) {
             // 智能全形標點的鍵：標示和打出的都跟前一個字。
             val smart = PunctuationKey.ofHalfWidth(symbol)
             val shown = smart?.let(state::punctuation) ?: symbol
             val action = smart?.let { KeyAction.SmartPunctuation(it) } ?: KeyAction.Text(symbol)
-            Key(colors, weight = 1f, description = shown, preview = shown, onTap = { onKey(action) }) {
-                KeyLabel(shown, colors, fontSize = if (shown.length > 1) 14.sp else 20.sp)
+            Key(
+                colors,
+                weight = 1f,
+                description = shown,
+                preview = shown,
+                onTap = { onKey(action) },
+                paddingX = paddingX,
+                paddingY = paddingY,
+            ) {
+                KeyLabel(shown, colors, fontSize = symbolFontSize(shown, rowHeight, rowKeyCount))
             }
         }
     }
 
     rows.forEachIndexed { index, symbols ->
         val last = index == rows.lastIndex
+        val paddingX = symbolKeyPaddingX(symbols.size, isLastRow = last)
         if (splitGap == null) {
+            val sideWeight = if (last && symbols.size > 7) 1.3f else 1.5f
             KeyRow {
-                if (last) switchKey(weight = 1.5f)
-                val margin = (10f - symbols.size - if (last) 3f else 0f) / 2f
+                if (last) switchKey(weight = sideWeight, paddingX = paddingX)
+                val margin = (10f - symbols.size - if (last) sideWeight * 2f else 0f) / 2f
                 if (margin > 0f) Spacer(Modifier.weight(margin))
-                symbolKeys(symbols)
+                symbolKeys(symbols, rowKeyCount = symbols.size, paddingX = paddingX)
                 if (margin > 0f) Spacer(Modifier.weight(margin))
-                if (last) DeleteKey(colors, weight = 1.5f, onKey = onKey)
+                if (last) DeleteKey(colors, weight = sideWeight, onKey = onKey, paddingX = paddingX, paddingY = paddingY)
             }
         } else {
             val mid = (symbols.size + 1) / 2
@@ -733,16 +801,16 @@ private fun SymbolRows(
             SplitKeyRow(
                 gapPercent = splitGap,
                 left = {
-                    if (last) switchKey(weight = 1.35f)
-                    symbolKeys(leftSymbols)
+                    if (last) switchKey(weight = 1.35f, paddingX = paddingX)
+                    symbolKeys(leftSymbols, rowKeyCount = symbols.size, paddingX = paddingX)
                 },
                 right = {
                     val pad = if (!last && rightSymbols.size < 5) (5f - rightSymbols.size) / 2f else 0f
                     if (pad > 0f) Spacer(Modifier.weight(pad))
-                    if (last) Spacer(Modifier.weight(0.35f))
-                    symbolKeys(rightSymbols)
+                    if (last && rightSymbols.size < 4) Spacer(Modifier.weight(0.35f))
+                    symbolKeys(rightSymbols, rowKeyCount = symbols.size, paddingX = paddingX)
                     if (pad > 0f) Spacer(Modifier.weight(pad))
-                    if (last) DeleteKey(colors, weight = 1.45f, onKey = onKey)
+                    if (last) DeleteKey(colors, weight = 1.45f, onKey = onKey, paddingX = paddingX, paddingY = paddingY)
                 },
             )
         }

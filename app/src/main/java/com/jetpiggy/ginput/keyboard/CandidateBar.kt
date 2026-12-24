@@ -63,6 +63,8 @@ import com.jetpiggy.ginput.clipboard.ClipContent
 import com.jetpiggy.ginput.clipboard.ClipImage
 import com.jetpiggy.ginput.cloudtext.CloudTool
 import com.jetpiggy.ginput.engine.SentencePart
+import com.jetpiggy.ginput.settings.KeyboardSettings
+import com.jetpiggy.ginput.settings.ToolbarButton as ToolbarSlot
 import com.jetpiggy.ginput.typing.KeyboardState
 
 /** 候選字超過這個數目，候選列最右邊才出 ▼ 鍵。 */
@@ -132,6 +134,8 @@ internal fun CandidateBar(
     chineseTools: Boolean,
     /** 簡體中文輸出模式是否已開啟。 */
     simplifiedChinese: Boolean,
+    /** 工具列要顯示的按鈕與次序。 */
+    toolbarButtons: List<ToolbarSlot> = KeyboardSettings.DEFAULT_TOOLBAR_ORDER,
     /** 手寫板上筆跡的候選字；第一個加底色，是自動寫入的那個。 */
     handwritingCandidates: List<String>,
     /** 打開候選字格時，組字後面顯示倉頡字根；只啟用粵拼時不顯示。 */
@@ -258,7 +262,7 @@ internal fun CandidateBar(
                         ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
                         BarDivider(colors)
                     }
-                    Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                    Toolbar(toolbarButtons, colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
                 }
                 state.composition.isNotEmpty() && gridOpen -> {
                     val radicalText = if (radicals) "  " + state.composition.map(::cangjieRadical).joinToString("") else ""
@@ -390,7 +394,7 @@ internal fun CandidateBar(
                         ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
                         BarDivider(colors)
                     }
-                    Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                    Toolbar(toolbarButtons, colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
                     // 語音輸入在最右邊，和 ✕ ▼ 一樣只有圖示，不擠走其他按鈕的文字；手機橫向版面在右側欄。
                     if (voiceInBar && voiceInput != VoiceInputKey.Hidden) {
                         BarButton(R.drawable.ic_mic, stringResource(R.string.toolbar_voice_input), colors, iconSize = 22.dp) {
@@ -590,6 +594,7 @@ private val BadgeSize = 7.dp
  */
 @Composable
 private fun RowScope.Toolbar(
+    buttons: List<ToolbarSlot>,
     colors: KeyboardColors,
     cloudTools: Boolean,
     handwritingTool: Boolean,
@@ -600,29 +605,37 @@ private fun RowScope.Toolbar(
     onOpenCloudTool: (CloudTool) -> Unit,
     onAdjustHeight: () -> Unit,
 ) {
+    val clipboardLabel = stringResource(R.string.toolbar_clipboard)
+    val handwritingLabel = stringResource(R.string.toolbar_handwriting)
+    val translateLabel = stringResource(R.string.toolbar_translate)
+    val rewriteLabel = stringResource(R.string.toolbar_rewrite)
     val settingsLabel = stringResource(R.string.toolbar_settings)
-    val items = listOfNotNull(
-        ToolbarItem(R.drawable.ic_assignment, stringResource(R.string.toolbar_clipboard), onTap = onOpenClipboard),
-        if (handwritingTool) ToolbarItem(R.drawable.ic_draw, stringResource(R.string.toolbar_handwriting), onTap = onOpenHandwriting) else null,
-        if (cloudTools) {
-            ToolbarItem(R.drawable.ic_translate, stringResource(R.string.toolbar_translate)) { onOpenCloudTool(CloudTool.Translation) }
-        } else {
-            null
-        },
-        if (cloudTools) {
-            ToolbarItem(R.drawable.ic_edit_note, stringResource(R.string.toolbar_rewrite)) { onOpenCloudTool(CloudTool.Rewrite) }
-        } else {
-            null
-        },
-        ToolbarItem(
-            icon = R.drawable.ic_settings,
-            label = settingsLabel,
-            badge = settingsBadge,
-            description = if (settingsBadge) stringResource(R.string.toolbar_settings_badge) else settingsLabel,
-            onLongPress = onAdjustHeight,
-            longPressLabel = stringResource(R.string.toolbar_adjust_height),
-        ) { onKey(KeyAction.OpenSettings) },
-    )
+    val settingsBadgeDesc = stringResource(R.string.toolbar_settings_badge)
+    val adjustHeightLabel = stringResource(R.string.toolbar_adjust_height)
+    val items = buttons.mapNotNull { button ->
+        when (button) {
+            ToolbarSlot.Clipboard ->
+                ToolbarItem(R.drawable.ic_assignment, clipboardLabel, onTap = onOpenClipboard)
+            ToolbarSlot.Handwriting ->
+                if (handwritingTool) ToolbarItem(R.drawable.ic_draw, handwritingLabel, onTap = onOpenHandwriting) else null
+            ToolbarSlot.Translate ->
+                if (cloudTools) ToolbarItem(R.drawable.ic_translate, translateLabel) { onOpenCloudTool(CloudTool.Translation) } else null
+            ToolbarSlot.Rewrite ->
+                if (cloudTools) ToolbarItem(R.drawable.ic_edit_note, rewriteLabel) { onOpenCloudTool(CloudTool.Rewrite) } else null
+            ToolbarSlot.Settings -> ToolbarItem(
+                icon = R.drawable.ic_settings,
+                label = settingsLabel,
+                badge = settingsBadge,
+                description = if (settingsBadge) settingsBadgeDesc else settingsLabel,
+                onLongPress = onAdjustHeight,
+                longPressLabel = adjustHeightLabel,
+            ) { onKey(KeyAction.OpenSettings) }
+        }
+    }
+    if (items.isEmpty()) {
+        Box(Modifier.weight(1f).fillMaxHeight())
+        return
+    }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(
@@ -788,7 +801,7 @@ private fun RowScope.ItemsRow(resetKey: Any, content: LazyListScope.() -> Unit) 
     }
 }
 
-/** 候選字的底色：記憶字用淺綠底，「空白鍵選中文」模式的首選字用突出一級的底；都不是就用 plain。 */
+/** 候選字的底色：記憶字用淺藍底，「空白鍵選中文」模式的首選字用突出一級的底；都不是就用 plain。 */
 internal fun KeyboardColors.candidateBackground(remembered: Boolean, marked: Boolean, plain: Color): Color = when {
     remembered && marked -> rememberedChipMarked
     remembered -> rememberedChip
@@ -800,7 +813,7 @@ internal fun KeyboardColors.candidateBackground(remembered: Boolean, marked: Boo
 private val CandidatePadding = 12.dp
 
 /**
- * 記憶字用淺綠底綠字；記憶字可以長按（選擇忘記它），整句候選也可以長按（改字）。framed：改字時原本的字，加框標示。
+ * 記憶字用淺藍底藍字；記憶字可以長按（選擇忘記它），整句候選也可以長按（改字）。framed：改字時原本的字，加框標示。
  * TalkBack 讀出字的本身，記憶字另外讀出「記憶字」，原本的字讀出「原本的字」。
  */
 @Composable

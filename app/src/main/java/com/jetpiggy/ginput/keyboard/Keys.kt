@@ -39,10 +39,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -190,6 +193,45 @@ internal fun Modifier.keyShadow(color: Color, corner: Dp = KeyCorner): Modifier 
     }
 }
 
+/**
+ * 磨砂玻璃主題的按鍵光澤：頂部柔和高光和細緻邊框；非玻璃主題不畫任何東西。
+ * 放在 clip 和 background 之後，會畫在按鍵底色之上、文字和圖示之下。
+ */
+internal fun Modifier.keyGlass(glass: KeyboardGlass?, corner: Dp = KeyCorner): Modifier {
+    if (glass == null) return this
+    return drawWithCache {
+        val strokeWidth = 1.dp.toPx()
+        val halfStroke = strokeWidth / 2f
+        val radius = CornerRadius(corner.toPx())
+        val borderRadius = CornerRadius((corner.toPx() - halfStroke).coerceAtLeast(0f))
+        val sheenBrush = Brush.verticalGradient(
+            colors = listOf(glass.sheen, glass.sheen.copy(alpha = 0f)),
+            startY = 0f,
+            endY = size.height * 0.55f,
+        )
+        val borderBrush = Brush.linearGradient(
+            colors = listOf(glass.borderTop, glass.borderBottom),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val borderStyle = Stroke(width = strokeWidth)
+        val borderSize = Size(
+            (size.width - strokeWidth).coerceAtLeast(0f),
+            (size.height - strokeWidth).coerceAtLeast(0f),
+        )
+        onDrawBehind {
+            drawRoundRect(brush = sheenBrush, cornerRadius = radius)
+            drawRoundRect(
+                brush = borderBrush,
+                topLeft = Offset(halfStroke, halfStroke),
+                size = borderSize,
+                cornerRadius = borderRadius,
+                style = borderStyle,
+            )
+        }
+    }
+}
+
 /** 按鍵的底色：字元鍵、功能鍵，以及 Shift 開了時的兩種藍色（Accent 是大寫鎖定，AccentSoft 是單次大寫）。 */
 internal enum class KeyStyle { Character, Function, Accent, AccentSoft }
 
@@ -257,7 +299,8 @@ internal fun KeyPreviewBubble(state: KeyPreviewState, origin: Offset, width: Flo
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
             .size(with(density) { bubbleWidth.toDp() }, with(density) { bubbleHeight.toDp() })
             .shadow(4.dp, PreviewShape)
-            .background(colors.preview, PreviewShape),
+            .background(colors.preview, PreviewShape)
+            .keyGlass(colors.glass, corner = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -408,6 +451,7 @@ internal fun PressableBox(
     preview: String? = null,
     sound: KeySound = KeySound.Standard,
     mode: PressMode = PressMode.Button,
+    glass: KeyboardGlass? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val view = LocalView.current
@@ -432,6 +476,7 @@ internal fun PressableBox(
             .then(if (preview != null) Modifier.onGloballyPositioned { bounds = it.boundsInRoot() } else Modifier)
             .clip(KeyShape)
             .background(if (pressed) pressedColor else color)
+            .keyGlass(glass)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
@@ -510,6 +555,8 @@ internal fun RowScope.Key(
     sound: KeySound = KeySound.Standard,
     /** Shift 鍵：按住時其他鍵的游標滑動是選取，由它開始的游標滑動也是選取。 */
     shift: Boolean = false,
+    paddingX: Dp = KeyPaddingX,
+    paddingY: Dp = KeyPaddingY,
     content: @Composable BoxScope.() -> Unit,
 ) {
     // 打字用的按鍵區才有游標滑動；面板裏的按鍵就像一般按鈕。
@@ -518,7 +565,7 @@ internal fun RowScope.Key(
         modifier = Modifier
             .weight(weight)
             .fillMaxHeight()
-            .padding(horizontal = KeyPaddingX, vertical = KeyPaddingY)
+            .padding(horizontal = paddingX, vertical = paddingY)
             .keyShadow(colors.keyShadow),
         color = when (style) {
             KeyStyle.Character -> colors.key
@@ -535,6 +582,7 @@ internal fun RowScope.Key(
         preview = preview,
         sound = sound,
         mode = if (slide != null) PressMode.Key(slide, shift) else PressMode.Button,
+        glass = colors.glass,
         content = content,
     )
 }

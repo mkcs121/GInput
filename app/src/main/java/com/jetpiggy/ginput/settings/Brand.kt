@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jetpiggy.ginput.BuildConfig
 import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.ui.theme.JetPiggyInk
@@ -64,58 +64,52 @@ import kotlinx.coroutines.delay
 
 private const val SOURCE_URL = "https://github.com/JetPiggy/GInput"
 
-/** brand_flying 的闊和高之比（734 × 480），見 tools/icon/build_icon.py。 */
-private const val FLYING_RATIO = 734f / 480f
+/** brand_flying 的闊和高之比（477 × 480），見 tools/icon/build_icon.py。 */
+private const val FLYING_RATIO = 477f / 480f
 
-/** 橫額上小標籤的字：品牌青綠調淺，在墨黑底上看得清楚。 */
-private val PillText = Color(0xFF9FE6DC)
+/** 品牌藍系漸層（左上深寶藍 → 品牌鈷藍 → 右下亮蔚藍），與 App 圖示漸層底一致。 */
+private val BrandGradient = Brush.linearGradient(
+    colors = listOf(Color(0xFF1E40AF), JetPiggyTeal, Color(0xFF3B82F6)),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+/** 橫額上小標籤的字：淺冰藍，在深藍墨黑底上看得清楚。 */
+private val PillText = Color(0xFFDBEAFE)
 
 /** 連按飛豬多少下，牠就飛過畫面；兩下之間相隔太久就重新數。 */
 private const val EASTER_EGG_TAPS = 5
 private const val TAP_WINDOW_MILLIS = 1500L
 private const val FLIGHT_MILLIS = 2400
 
-/** 設定主頁最頂的品牌橫額：青綠底，左邊是 GInput 和版本，右邊是向前飛的 JetPiggy 飛豬。不寫標語。 */
+/** 設定主頁最頂的品牌橫額：品牌藍系漸層底，左邊是 GInput 和版本，右邊完整顯示混打鍵帽插圖，字圖不重疊。 */
 @Composable
 internal fun BrandBanner(modifier: Modifier = Modifier) {
-    Box(
-        modifier
+    Row(
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 168.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(JetPiggyTeal),
+            .background(BrandGradient)
+            .padding(start = 22.dp, top = 20.dp, bottom = 20.dp, end = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 飛豬的高度跟橫額；字放大了、橫額加高的話，飛豬也跟着變大。右邊伸出橫額外，只見到一部分。
-        Box(Modifier.matchParentSize()) {
-            Image(
-                painter = painterResource(R.drawable.brand_flying),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = 20.dp)
-                    .padding(vertical = 12.dp)
-                    .fillMaxHeight()
-                    .aspectRatio(FLYING_RATIO, matchHeightConstraintsFirst = true),
-            )
-        }
         Column(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 22.dp, top = 20.dp, bottom = 20.dp, end = 16.dp)
+                .weight(1f)
                 .semantics(mergeDescendants = true) { heading() },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = stringResource(R.string.app_name),
-                color = JetPiggyInk,
-                fontSize = 38.sp,
-                lineHeight = 40.sp,
+                color = Color.White,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Black,
             )
             Text(
                 text = stringResource(R.string.settings_banner),
-                color = JetPiggyInk,
+                color = Color.White.copy(alpha = 0.92f),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -130,6 +124,14 @@ internal fun BrandBanner(modifier: Modifier = Modifier) {
                     .padding(horizontal = 10.dp, vertical = 3.dp),
             )
         }
+        Image(
+            painter = painterResource(R.drawable.brand_flying),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .height(124.dp)
+                .aspectRatio(FLYING_RATIO),
+        )
     }
 }
 
@@ -206,7 +208,7 @@ private fun PigAvatar(onEasterEgg: () -> Unit) {
         modifier = Modifier
             .size(92.dp)
             .clip(CircleShape)
-            .background(JetPiggyTeal)
+            .background(BrandGradient)
             .pointerInput(Unit) {
                 detectTapGestures {
                     taps += 1

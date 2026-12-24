@@ -6,6 +6,7 @@ import java.io.File
 /**
  * 「最近使用」的 Emoji，放在 noBackupFilesDir，不會隨 Android 備份離開手機。
  * 每行一個，最近用的在前。讀寫都會碰檔案，不要在主執行緒呼叫。
+ * 「清除全部記憶」和記憶字共用 CandidateMemoryFile.clears。
  */
 object EmojiRecentsFile {
 
@@ -25,5 +26,9 @@ object EmojiRecentsFile {
         val partial = File(dir, "${file.name}.partial")
         partial.writeText(recents.joinToString("") { "$it\n" })
         check(partial.renameTo(file)) { "無法儲存最近使用的 Emoji" }
+    }
+
+    fun delete(context: Context) {
+        file(context).delete()
     }
 }

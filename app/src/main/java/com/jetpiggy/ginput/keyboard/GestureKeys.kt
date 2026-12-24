@@ -35,11 +35,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.settings.SplitSpaceOrder
 import com.jetpiggy.ginput.typing.SpaceChoice
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -91,6 +93,7 @@ internal fun RowScope.SpaceKey(
             .keyShadow(colors.keyShadow)
             .clip(KeyShape)
             .background(if (pressed && split == null) colors.pressedKey else colors.key)
+            .keyGlass(colors.glass)
             .then(
                 // 分邊時兩半各自是一個按鈕（SplitSpaceHalves）。
                 if (split != null) {
@@ -212,7 +215,13 @@ private const val SPLIT_DIVIDER_ALPHA = 0.4f
  * 向左掃逐個字詞選取，放手就刪除，掃到最左邊選取整行，掃回原位就取消。
  */
 @Composable
-internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (KeyAction) -> Unit) {
+internal fun RowScope.DeleteKey(
+    colors: KeyboardColors,
+    weight: Float,
+    onKey: (KeyAction) -> Unit,
+    paddingX: Dp = KeyPaddingX,
+    paddingY: Dp = KeyPaddingY,
+) {
     val view = LocalView.current
     val density = LocalDensity.current
     val wordStepPx = with(density) { WordStep.toPx() }
@@ -228,11 +237,12 @@ internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (K
         modifier = Modifier
             .weight(weight)
             .fillMaxHeight()
-            .padding(horizontal = KeyPaddingX, vertical = KeyPaddingY)
+            .padding(horizontal = paddingX, vertical = paddingY)
             .onGloballyPositioned { keyLeft = it.positionInRoot().x }
             .keyShadow(colors.keyShadow)
             .clip(KeyShape)
             .background(if (pressed) colors.pressedKey else colors.functionKey)
+            .keyGlass(colors.glass)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
@@ -247,13 +257,13 @@ internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (K
                     var selecting = false
                     var selection = 0 to false
                     val repeat = scope.launch {
-                        delay(REPEAT_DELAY_MILLIS)
+                        delay(REPEAT_DELAY_MILLIS.milliseconds)
                         repeating = true
                         var interval = REPEAT_FIRST_INTERVAL_MILLIS
                         while (true) {
                             currentOnKey(KeyAction.DeleteRepeat)
                             feedback.press(view, KeySound.Delete)
-                            delay(interval)
+                            delay(interval.milliseconds)
                             interval = (interval - REPEAT_SPEEDUP_MILLIS).coerceAtLeast(REPEAT_FASTEST_INTERVAL_MILLIS)
                         }
                     }

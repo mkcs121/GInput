@@ -16,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,12 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jetpiggy.ginput.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -167,11 +168,14 @@ internal val Licenses = listOf(
 @Composable
 internal fun LicensesScreen(onBack: () -> Unit, onOpenNotice: (Int) -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.licenses)) },
                 navigationIcon = { BackButton(onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
@@ -221,11 +225,14 @@ internal fun NoticeScreen(entry: LicenseEntry, onBack: () -> Unit) {
             context.assets.open(path).bufferedReader().use { it.readText() }
         }
     }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text(entry.name) },
                 navigationIcon = { BackButton(onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
@@ -236,8 +243,7 @@ internal fun NoticeScreen(entry: LicenseEntry, onBack: () -> Unit) {
         ) {
             Text(
                 text = text,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),

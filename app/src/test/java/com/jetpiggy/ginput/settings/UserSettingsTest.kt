@@ -261,4 +261,64 @@ class UserSettingsTest {
         // 只影響畫面，儲存的設定不變。
         assertEquals(UserSettings().keyboard, jyutping.keyboard)
     }
+
+    @Test
+    fun toolbarCustomizationSurvivesStorageAndKeepsAtLeastOneButton() {
+        val custom = KeyboardSettings()
+            .withToolbarButtonMoved(ToolbarButton.Settings, -2)
+            .withToolbarButtonEnabled(ToolbarButton.Rewrite, false)
+        val settings = UserSettings(keyboard = custom)
+        val restored = SettingsPreferences.read(SettingsPreferences.write(settings))
+        assertEquals(custom.toolbarOrder, restored.keyboard.toolbarOrder)
+        assertEquals(custom.enabledToolbarButtons, restored.keyboard.enabledToolbarButtons)
+        assertEquals(
+            listOf(ToolbarButton.Clipboard, ToolbarButton.Handwriting, ToolbarButton.Settings, ToolbarButton.Translate),
+            restored.keyboard.visibleToolbarButtons,
+        )
+        // 不可以關掉最後一個按鈕。
+        val onlyOne = KeyboardSettings(enabledToolbarButtons = setOf(ToolbarButton.Clipboard))
+        assertEquals(onlyOne, onlyOne.withToolbarButtonEnabled(ToolbarButton.Clipboard, false))
+        // 未知或缺少的按鈕代號會補回在最後。
+        val partial = SettingsPreferences.read(mapOf("toolbar_order" to "settings,unknown,clipboard"))
+        assertEquals(
+            listOf(ToolbarButton.Settings, ToolbarButton.Clipboard, ToolbarButton.Handwriting, ToolbarButton.Translate, ToolbarButton.Rewrite),
+            partial.keyboard.toolbarOrder,
+        )
+        val stats = SettingsPreferences.forUsageStats(settings)
+        assertFalse("toolbar_order" in stats)
+        assertFalse("toolbar_enabled" in stats)
+    }
+
+    @Test
+    fun customThemeSurvivesStorageAndClampsRanges() {
+        val customTheme = CustomThemeSettings(
+            backgroundArgb = 0xFF102030.toInt(),
+            keyArgb = 0xFF203040.toInt(),
+            functionKeyArgb = 0xFF152535.toInt(),
+            accentArgb = 0xFF00897B.toInt(),
+            keyAlphaPercent = 65,
+            frostedGlass = true,
+            photoVersion = 3,
+            photoScrimPercent = 45,
+            photoDarkScrim = false,
+        )
+        val settings = UserSettings(
+            keyboard = KeyboardSettings(theme = KeyboardTheme.Custom, customTheme = customTheme),
+        )
+        val restored = SettingsPreferences.read(SettingsPreferences.write(settings))
+        assertEquals(KeyboardTheme.Custom, restored.keyboard.theme)
+        assertEquals(customTheme, restored.keyboard.customTheme)
+        val clamped = SettingsPreferences.read(
+            mapOf(
+                "custom_theme_key_alpha" to 5,
+                "custom_theme_photo_scrim" to 99,
+                "custom_theme_photo_version" to -4,
+            ),
+        ).keyboard.customTheme
+        assertEquals(CustomThemeSettings.MIN_KEY_ALPHA, clamped.keyAlphaPercent)
+        assertEquals(CustomThemeSettings.MAX_PHOTO_SCRIM, clamped.photoScrimPercent)
+        assertEquals(0, clamped.photoVersion)
+        val stats = SettingsPreferences.forUsageStats(settings)
+        assertFalse(stats.keys.any { it.startsWith("custom_theme_") })
+    }
 }

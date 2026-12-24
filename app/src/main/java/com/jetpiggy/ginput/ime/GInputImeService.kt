@@ -80,8 +80,8 @@ import com.jetpiggy.ginput.keyboard.KeyboardLayout
 import com.jetpiggy.ginput.keyboard.KeyboardScreen
 import com.jetpiggy.ginput.keyboard.NavigationBarSpace
 import com.jetpiggy.ginput.keyboard.VoiceInputKey
-import com.jetpiggy.ginput.keyboard.colors
 import com.jetpiggy.ginput.keyboard.keyboardLayout
+import com.jetpiggy.ginput.keyboard.rememberColors
 import com.jetpiggy.ginput.settings.ClipboardRetention
 import com.jetpiggy.ginput.settings.KeyboardSettings
 import com.jetpiggy.ginput.settings.MainActivity
@@ -124,8 +124,10 @@ class GInputImeService : LifecycleInputMethodService() {
     /** 網站公佈的新版本和公告。 */
     private lateinit var updates: UpdateNotices
 
-    /** 字庫載入完成前收到「清除全部記憶」，載入後再清。 */
+    /** 字庫或 Emoji 載入完成前收到「清除全部記憶」，載入後再清。 */
     private var memoryClearPending = false
+    private var emojiLoaded = false
+    private var recentEmojiClearPending = false
 
     private var session: TypingSession? = null
 
@@ -308,7 +310,10 @@ class GInputImeService : LifecycleInputMethodService() {
                 }
             }.onSuccess { loaded ->
                 engine = loaded
-                if (memoryClearPending) clearMemory()
+                if (memoryClearPending) {
+                    memoryClearPending = false
+                    loaded.clearMemory()
+                }
             }.onFailure {
                 Log.e(TAG, "無法載入字庫", it)
             }
@@ -325,7 +330,13 @@ class GInputImeService : LifecycleInputMethodService() {
                 }
             }.onSuccess { (categories, recents, keywords) ->
                 emojiCategories = categories
-                recentEmoji = recents
+                emojiLoaded = true
+                recentEmoji = if (recentEmojiClearPending) {
+                    recentEmojiClearPending = false
+                    emptyList()
+                } else {
+                    recents
+                }
                 emojiKeywords = keywords
             }.onFailure {
                 Log.e(TAG, "無法載入 Emoji", it)
@@ -350,7 +361,7 @@ class GInputImeService : LifecycleInputMethodService() {
                 val settingsBadge = remember(updateState) { updateState.unseen(BuildConfig.VERSION_CODE) }
                 GInputTheme {
                     val dark = keyboardSettings.themeMode.dark(isSystemInDarkTheme())
-                    val darkIcons = keyboardSettings.theme.colors(dark).darkNavigationIcons
+                    val darkIcons = keyboardSettings.theme.rememberColors(dark, keyboardSettings.customTheme).darkNavigationIcons
                     LaunchedEffect(darkIcons) { useDarkNavigationIcons(darkIcons) }
                     KeyboardScreen(
                         state = keyboardState,
@@ -1115,9 +1126,13 @@ class GInputImeService : LifecycleInputMethodService() {
         val engine = engine
         memoryClearPending = engine == null
         engine?.clearMemory()
+        recentEmoji = emptyList()
+        recentEmojiClearPending = !emojiLoaded
+        recentsWriter.save(emptyList())
     }
 
     private fun rememberEmoji(emoji: String) {
+        recentEmojiClearPending = false
         recentEmoji = (listOf(emoji) + recentEmoji.filter { it != emoji }).take(EmojiRecentsFile.MAX_RECENTS)
         recentsWriter.save(recentEmoji)
     }

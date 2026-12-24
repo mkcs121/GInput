@@ -58,12 +58,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Screen {
-    Settings, Schemes, Typing, Appearance, Themes, Clipboard, Phrases, Images, Privacy, About, Licenses, Notice;
+    Settings, Schemes, Typing, Appearance, Themes, CustomTheme, Toolbar, Clipboard, Phrases, Images, Privacy, About, Licenses, Notice;
 
     /** 按返回回到的一頁。 */
     val parent: Screen
         get() = when (this) {
-            Themes -> Appearance
+            Themes, Toolbar -> Appearance
+            CustomTheme -> Themes
             Phrases, Images -> Clipboard
             Licenses -> About
             Notice -> Licenses
@@ -107,12 +108,24 @@ private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, images: Save
                 settings.keyboardOnScreen,
                 onChange = { transform -> store.update { it.copy(keyboard = transform(it.keyboard)) } },
                 onOpenThemes = { screen = Screen.Themes },
+                onOpenToolbar = { screen = Screen.Toolbar },
                 onBack = back,
             )
             Screen.Themes -> ThemesPage(
                 settings.keyboardOnScreen,
                 onSelect = { theme -> store.update { it.copy(keyboard = it.keyboard.copy(theme = theme)) } },
                 onModeChange = { mode -> store.update { it.copy(keyboard = it.keyboard.copy(themeMode = mode)) } },
+                onOpenCustomTheme = { screen = Screen.CustomTheme },
+                onBack = back,
+            )
+            Screen.CustomTheme -> CustomThemePage(
+                settings.keyboardOnScreen,
+                onChange = { transform -> store.update { it.copy(keyboard = transform(it.keyboard)) } },
+                onBack = back,
+            )
+            Screen.Toolbar -> ToolbarPage(
+                settings.keyboardOnScreen,
+                onChange = { transform -> store.update { it.copy(keyboard = transform(it.keyboard)) } },
                 onBack = back,
             )
             Screen.Clipboard -> ClipboardPage(

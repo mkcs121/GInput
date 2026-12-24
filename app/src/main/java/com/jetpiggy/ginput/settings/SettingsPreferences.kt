@@ -45,6 +45,17 @@ internal object SettingsPreferences {
     private const val KEY_PREVIEW = "key_preview"
     private const val KEY_VIBRATION = "key_vibration"
     private const val KEY_SOUND = "key_sound"
+    private const val TOOLBAR_ORDER = "toolbar_order"
+    private const val TOOLBAR_ENABLED = "toolbar_enabled"
+    private const val CUSTOM_THEME_BG = "custom_theme_bg"
+    private const val CUSTOM_THEME_KEY = "custom_theme_key"
+    private const val CUSTOM_THEME_FUNCTION_KEY = "custom_theme_function_key"
+    private const val CUSTOM_THEME_ACCENT = "custom_theme_accent"
+    private const val CUSTOM_THEME_KEY_ALPHA = "custom_theme_key_alpha"
+    private const val CUSTOM_THEME_FROSTED_GLASS = "custom_theme_frosted_glass"
+    private const val CUSTOM_THEME_PHOTO_VERSION = "custom_theme_photo_version"
+    private const val CUSTOM_THEME_PHOTO_SCRIM = "custom_theme_photo_scrim"
+    private const val CUSTOM_THEME_PHOTO_DARK_SCRIM = "custom_theme_photo_dark_scrim"
     private const val CRASH_REPORTS = "crash_reports"
     private const val USAGE_STATS = "usage_stats"
     private const val CLOUD_NOTICE_ACCEPTED = "cloud_notice_accepted"
@@ -75,6 +86,7 @@ internal object SettingsPreferences {
     )
     private val ThemeCodes = mapOf(
         KeyboardTheme.Default to "default",
+        KeyboardTheme.Monet to "monet",
         KeyboardTheme.MilkTea to "milk_tea",
         KeyboardTheme.Tram to "tram",
         KeyboardTheme.Harbour to "harbour",
@@ -100,6 +112,15 @@ internal object SettingsPreferences {
         KeyboardTheme.Ink to "ink",
         KeyboardTheme.Retro to "retro",
         KeyboardTheme.Morandi to "morandi",
+        KeyboardTheme.FrostedGlass to "frosted_glass",
+        KeyboardTheme.Custom to "custom",
+    )
+    private val ToolbarButtonCodes = mapOf(
+        ToolbarButton.Clipboard to "clipboard",
+        ToolbarButton.Handwriting to "handwriting",
+        ToolbarButton.Translate to "translate",
+        ToolbarButton.Rewrite to "rewrite",
+        ToolbarButton.Settings to "settings",
     )
     private val ThemeModeCodes = mapOf(ThemeMode.System to "system", ThemeMode.Light to "light", ThemeMode.Dark to "dark")
     private val LegacyHeightCodes = mapOf("compact" to 85, "standard" to KeyboardHeight.STANDARD, "tall" to 115)
@@ -132,6 +153,11 @@ internal object SettingsPreferences {
                 .mapNotNull { code -> SchemeCodes.entries.firstOrNull { it.value == code }?.key }
                 .distinct()
 
+        fun toolbarButtons(key: String): List<ToolbarButton> =
+            (values[key] as? String).orEmpty().split(',')
+                .mapNotNull { code -> ToolbarButtonCodes.entries.firstOrNull { it.value == code }?.key }
+                .distinct()
+
         // 百分比存成文字，例如 "110"；未有的話用舊版的設定。
         val legacyHeight = LegacyHeightCodes[values[KEYBOARD_HEIGHT]] ?: KeyboardHeight.STANDARD
 
@@ -141,6 +167,24 @@ internal object SettingsPreferences {
         val splitGap = (values[SPLIT_GAP_PERCENT] as? Int)?.let { SplitGap.nearest(it.toFloat()) } ?: SplitGap.DEFAULT
 
         val order = schemes(SCHEME_ORDER).let { stored -> stored + defaults.schemeOrder.filter { it !in stored } }
+        val toolbarOrder = toolbarButtons(TOOLBAR_ORDER).let { stored ->
+            stored + KeyboardSettings.DEFAULT_TOOLBAR_ORDER.filter { it !in stored }
+        }
+        val toolbarEnabled = toolbarButtons(TOOLBAR_ENABLED).toSet().ifEmpty { KeyboardSettings.DEFAULT_TOOLBAR_ENABLED }
+        val customDefaults = keyboard.customTheme
+        val customTheme = CustomThemeSettings(
+            backgroundArgb = number(CUSTOM_THEME_BG, customDefaults.backgroundArgb),
+            keyArgb = number(CUSTOM_THEME_KEY, customDefaults.keyArgb),
+            functionKeyArgb = number(CUSTOM_THEME_FUNCTION_KEY, customDefaults.functionKeyArgb),
+            accentArgb = number(CUSTOM_THEME_ACCENT, customDefaults.accentArgb),
+            keyAlphaPercent = number(CUSTOM_THEME_KEY_ALPHA, customDefaults.keyAlphaPercent)
+                .coerceIn(CustomThemeSettings.MIN_KEY_ALPHA, CustomThemeSettings.MAX_KEY_ALPHA),
+            frostedGlass = flag(CUSTOM_THEME_FROSTED_GLASS, customDefaults.frostedGlass),
+            photoVersion = number(CUSTOM_THEME_PHOTO_VERSION, customDefaults.photoVersion).coerceAtLeast(0),
+            photoScrimPercent = number(CUSTOM_THEME_PHOTO_SCRIM, customDefaults.photoScrimPercent)
+                .coerceIn(CustomThemeSettings.MIN_PHOTO_SCRIM, CustomThemeSettings.MAX_PHOTO_SCRIM),
+            photoDarkScrim = flag(CUSTOM_THEME_PHOTO_DARK_SCRIM, customDefaults.photoDarkScrim),
+        )
         return UserSettings(
             schemeOrder = order,
             enabledSchemes = schemes(SCHEMES_ENABLED).toSet().ifEmpty { defaults.enabledSchemes },
@@ -165,6 +209,7 @@ internal object SettingsPreferences {
             keyboard = KeyboardSettings(
                 theme = choice(KEYBOARD_THEME, ThemeCodes, keyboard.theme),
                 themeMode = choice(THEME_MODE, ThemeModeCodes, keyboard.themeMode),
+                customTheme = customTheme,
                 height = KeyboardHeight(portrait = height(KEYBOARD_HEIGHT_PORTRAIT), landscape = height(KEYBOARD_HEIGHT_LANDSCAPE)),
                 labels = choice(KEY_LABELS, LabelCodes, keyboard.labels),
                 numberRow = flag(NUMBER_ROW, keyboard.numberRow),
@@ -173,6 +218,8 @@ internal object SettingsPreferences {
                 keyPreview = flag(KEY_PREVIEW, keyboard.keyPreview),
                 vibration = choice(KEY_VIBRATION, VibrationCodes, keyboard.vibration),
                 keySound = flag(KEY_SOUND, keyboard.keySound),
+                toolbarOrder = toolbarOrder,
+                enabledToolbarButtons = toolbarEnabled,
             ),
             crashReports = flag(CRASH_REPORTS, defaults.crashReports),
             usageStats = flag(USAGE_STATS, defaults.usageStats),
@@ -247,6 +294,17 @@ internal object SettingsPreferences {
         KEY_PREVIEW to settings.keyboard.keyPreview,
         KEY_VIBRATION to VibrationCodes.getValue(settings.keyboard.vibration),
         KEY_SOUND to settings.keyboard.keySound,
+        TOOLBAR_ORDER to settings.keyboard.toolbarOrder.joinToString(",") { ToolbarButtonCodes.getValue(it) },
+        TOOLBAR_ENABLED to settings.keyboard.visibleToolbarButtons.joinToString(",") { ToolbarButtonCodes.getValue(it) },
+        CUSTOM_THEME_BG to settings.keyboard.customTheme.backgroundArgb,
+        CUSTOM_THEME_KEY to settings.keyboard.customTheme.keyArgb,
+        CUSTOM_THEME_FUNCTION_KEY to settings.keyboard.customTheme.functionKeyArgb,
+        CUSTOM_THEME_ACCENT to settings.keyboard.customTheme.accentArgb,
+        CUSTOM_THEME_KEY_ALPHA to settings.keyboard.customTheme.keyAlphaPercent,
+        CUSTOM_THEME_FROSTED_GLASS to settings.keyboard.customTheme.frostedGlass,
+        CUSTOM_THEME_PHOTO_VERSION to settings.keyboard.customTheme.photoVersion,
+        CUSTOM_THEME_PHOTO_SCRIM to settings.keyboard.customTheme.photoScrimPercent,
+        CUSTOM_THEME_PHOTO_DARK_SCRIM to settings.keyboard.customTheme.photoDarkScrim,
         CRASH_REPORTS to settings.crashReports,
         USAGE_STATS to settings.usageStats,
         CLOUD_NOTICE_ACCEPTED to settings.cloudNoticeAccepted,

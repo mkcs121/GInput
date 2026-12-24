@@ -1,10 +1,15 @@
 package com.jetpiggy.ginput.keyboard
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.jetpiggy.ginput.settings.CustomThemeSettings
 import com.jetpiggy.ginput.settings.KeyboardTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import kotlin.math.max
 import kotlin.math.min
@@ -35,7 +40,7 @@ class KeyboardColorsTest {
         Check("label 對 background", 4.5, { it.label }, null),
         Check("secondaryLabel 對 key", 4.5, { it.secondaryLabel }, { it.key }),
         Check("secondaryLabel 對 background", 4.5, { it.secondaryLabel }, null),
-        // 記憶字在候選列和候選字格都有淺綠底；「空白鍵選中文」模式的首選字用突出一級的底。
+        // 記憶字在候選列和候選字格都有淺藍底；「空白鍵選中文」模式的首選字用突出一級的底。
         Check("remembered 對 rememberedChip", 4.5, { it.remembered }, { it.rememberedChip }),
         Check("remembered 對 rememberedChipMarked", 4.5, { it.remembered }, { it.rememberedChipMarked }),
         // Shift 的圖示和大寫鎖定的 Shift 本身至少 3:1。
@@ -64,6 +69,45 @@ class KeyboardColorsTest {
             }
         }
         assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
+    fun monetDynamicSchemesAreReadable() {
+        val cases = listOf(
+            false to lightColorScheme(),
+            true to darkColorScheme(),
+        )
+        val failures = buildList {
+            for ((dark, scheme) in cases) {
+                val colors = monetKeyboardColors(scheme, dark)
+                for (check in checks) {
+                    val back = check.background?.invoke(colors)?.over(colors.background) ?: colors.background
+                    val ratio = contrast(check.foreground(colors).over(back), back)
+                    if (ratio < check.minimum) {
+                        add("Monet ${if (dark) "深色" else "淺色"}：${check.name} %.2f".format(ratio))
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
+    fun customThemeDefaultsAreReadableAndToggleGlass() {
+        val colors = customKeyboardColors(CustomThemeSettings())
+        assertNull(colors.glass)
+        val failures = buildList {
+            for (check in checks) {
+                val back = check.background?.invoke(colors)?.over(colors.background) ?: colors.background
+                val ratio = contrast(check.foreground(colors).over(back), back)
+                if (ratio < check.minimum) {
+                    add("Custom default：${check.name} %.2f".format(ratio))
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+        val glassColors = customKeyboardColors(CustomThemeSettings(frostedGlass = true))
+        assertNotNull(glassColors.glass)
     }
 
     @Test

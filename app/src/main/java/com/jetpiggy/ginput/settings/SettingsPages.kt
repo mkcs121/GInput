@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -58,6 +60,7 @@ import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.clipboard.ClipboardHistoryFile
 import com.jetpiggy.ginput.dictionary.CandidateMemoryFile
 import com.jetpiggy.ginput.dictionary.PairMemoryFile
+import com.jetpiggy.ginput.emoji.EmojiRecentsFile
 import com.jetpiggy.ginput.engine.CangjieGeneration
 import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.engine.SharedCodeOrder
@@ -91,11 +94,14 @@ private fun SubPage(
     scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text(title) },
                 navigationIcon = { BackButton(onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
         bottomBar = { if (tryField) TryKeyboardBar(rememberImeStatus().isDefault) },
@@ -297,6 +303,7 @@ private fun ClearMemoryRow(snackbar: SnackbarHostState) {
                         withContext(Dispatchers.IO) {
                             CandidateMemoryFile.delete(context)
                             PairMemoryFile.delete(context)
+                            EmojiRecentsFile.delete(context)
                         }
                         CandidateMemoryFile.clears.emit(Unit)
                         snackbar.showSnackbar(done)
@@ -410,6 +417,7 @@ internal fun AppearancePage(
     keyboard: KeyboardSettings,
     onChange: ((KeyboardSettings) -> KeyboardSettings) -> Unit,
     onOpenThemes: () -> Unit,
+    onOpenToolbar: () -> Unit,
     onBack: () -> Unit,
 ) {
     val pinPreview = LocalConfiguration.current.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
@@ -424,8 +432,14 @@ internal fun AppearancePage(
         },
     ) {
         if (!pinPreview) KeyboardPreview(keyboard, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        ThemeRow(keyboard.theme, keyboard.themeMode, onOpenThemes)
+        ThemeRow(keyboard.theme, keyboard.themeMode, keyboard.customTheme, onOpenThemes)
         SectionTitle(stringResource(R.string.section_layout))
+        ActionRow(
+            title = stringResource(R.string.toolbar_customize),
+            summary = keyboard.visibleToolbarButtons.map { toolbarButtonName(it) }
+                .joinToString(stringResource(R.string.list_separator)),
+            onClick = onOpenToolbar,
+        )
         // 鍵盤高度只在鍵盤的調整高度模式改，這裏寫出現況和做法。
         ActionRow(
             title = stringResource(R.string.keyboard_height),
@@ -498,6 +512,7 @@ internal fun ThemesPage(
     keyboard: KeyboardSettings,
     onSelect: (KeyboardTheme) -> Unit,
     onModeChange: (ThemeMode) -> Unit,
+    onOpenCustomTheme: () -> Unit,
     onBack: () -> Unit,
 ) {
     val pinHeader = LocalConfiguration.current.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
@@ -506,7 +521,7 @@ internal fun ThemesPage(
     val grid = rememberLazyGridState(
         initialFirstVisibleItemIndex = if (series == ThemeSeries.entries.first()) 0 else seriesIndex(series, header = !pinHeader),
     )
-    val header = @Composable { modifier: Modifier -> ThemeHeader(keyboard, onModeChange, modifier) }
+    val header = @Composable { modifier: Modifier -> ThemeHeader(keyboard, onModeChange, onOpenCustomTheme, modifier) }
     SubPage(
         title = stringResource(R.string.keyboard_theme),
         onBack = onBack,
@@ -520,7 +535,14 @@ internal fun ThemesPage(
             state = grid,
             selected = keyboard.theme,
             dark = dark,
-            onSelect = onSelect,
+            customTheme = keyboard.customTheme,
+            onSelect = { theme ->
+                if (theme == KeyboardTheme.Custom && keyboard.theme == KeyboardTheme.Custom) {
+                    onOpenCustomTheme()
+                } else {
+                    onSelect(theme)
+                }
+            },
             header = if (pinHeader) null else { { header(Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp)) } },
         )
     }

@@ -98,7 +98,7 @@ internal fun SettingsScreen(settings: UserSettings, phraseCount: Int, onOpen: (S
 @Composable
 internal fun TryKeyboardBar(isDefault: Boolean) {
     var text by remember { mutableStateOf("") }
-    Surface(tonalElevation = 3.dp) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -260,7 +260,7 @@ private fun CategoryList(settings: UserSettings, phraseCount: Int, onOpen: (Sett
                     heightSummary(settings.keyboard.height),
                 ),
             ),
-            trailing = { ThemeSwatch(settings.keyboard.theme, settings.keyboard.themeMode) },
+            trailing = { ThemeSwatch(settings.keyboard.theme, settings.keyboard.themeMode, settings.keyboard.customTheme) },
         ),
         CategoryEntry(
             SettingsCategory.Clipboard,

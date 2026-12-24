@@ -87,6 +87,9 @@ enum class KeyboardTheme(val series: ThemeSeries) {
     /** 預設：冷灰。 */
     Default(ThemeSeries.Classic),
 
+    /** 動態調色：Android 12 或以上跟隨系統桌布的 Material You（Monet）色板；舊版用柔和藍灰。 */
+    Monet(ThemeSeries.Classic),
+
     /** 奶茶：港式奶茶的暖啡和米白。 */
     MilkTea(ThemeSeries.Classic),
 
@@ -161,6 +164,54 @@ enum class KeyboardTheme(val series: ThemeSeries) {
 
     /** 莫蘭迪：低飽和的暖灰、鼠尾草綠、霧藍和乾燥玫瑰。 */
     Morandi(ThemeSeries.Style),
+
+    /** 磨砂玻璃：半透明霧面按鍵配柔和高光與邊框，底色帶柔和光暈。 */
+    FrostedGlass(ThemeSeries.Style),
+
+    /** 自訂：使用者自選配色、按鍵透明度、磨砂玻璃效果與相片背景。 */
+    Custom(ThemeSeries.Style),
+}
+
+/** 工具列按鈕：候選列空閒時顯示的功能按鈕，顯示與次序可以在設定自訂。 */
+enum class ToolbarButton {
+    Clipboard,
+    Handwriting,
+    Translate,
+    Rewrite,
+    Settings,
+}
+
+/** 自訂主題的配色與相片背景設定；相片只存在這部手機，不會備份。 */
+data class CustomThemeSettings(
+    val backgroundArgb: Int = DEFAULT_BACKGROUND,
+    val keyArgb: Int = DEFAULT_KEY,
+    val functionKeyArgb: Int = DEFAULT_FUNCTION_KEY,
+    val accentArgb: Int = DEFAULT_ACCENT,
+    /** 按鍵底色的不透明度百分比（20% 至 100%），配相片背景時可調半透明。 */
+    val keyAlphaPercent: Int = DEFAULT_KEY_ALPHA,
+    /** 是否套用磨砂玻璃的高光與邊框效果。 */
+    val frostedGlass: Boolean = false,
+    /** 相片背景版本號；0 表示沒有相片背景，每次更換相片會遞增以重新載入。 */
+    val photoVersion: Int = 0,
+    /** 相片背景遮罩的不透明度百分比（0% 至 80%），確保文字清晰。 */
+    val photoScrimPercent: Int = DEFAULT_PHOTO_SCRIM,
+    /** 相片背景使用深色遮罩（配白色文字）；false 為淺色遮罩（配深色文字）。 */
+    val photoDarkScrim: Boolean = true,
+) {
+    val hasPhoto: Boolean get() = photoVersion > 0
+
+    companion object {
+        const val DEFAULT_BACKGROUND = 0xFF1F2430.toInt()
+        const val DEFAULT_KEY = 0xFF343B4D.toInt()
+        const val DEFAULT_FUNCTION_KEY = 0xFF282E3D.toInt()
+        const val DEFAULT_ACCENT = 0xFF6B9EFF.toInt()
+        const val MIN_KEY_ALPHA = 20
+        const val DEFAULT_KEY_ALPHA = 85
+        const val MAX_KEY_ALPHA = 100
+        const val MIN_PHOTO_SCRIM = 0
+        const val DEFAULT_PHOTO_SCRIM = 35
+        const val MAX_PHOTO_SCRIM = 80
+    }
 }
 
 /** 主題用淺色還是深色那組顏色。 */
@@ -182,6 +233,7 @@ enum class ThemeMode {
 data class KeyboardSettings(
     val theme: KeyboardTheme = KeyboardTheme.Default,
     val themeMode: ThemeMode = ThemeMode.System,
+    val customTheme: CustomThemeSettings = CustomThemeSettings(),
     val height: KeyboardHeight = KeyboardHeight(),
     val labels: KeyLabels = KeyLabels.LettersLarge,
     /** 字母上面常駐的數字行；預設開啟。 */
@@ -194,6 +246,10 @@ data class KeyboardSettings(
     val keyPreview: Boolean = true,
     val vibration: KeyVibration = KeyVibration.System,
     val keySound: Boolean = false,
+    /** 工具列按鈕的次序，包括已隱藏的按鈕。 */
+    val toolbarOrder: List<ToolbarButton> = DEFAULT_TOOLBAR_ORDER,
+    /** 工具列已啟用顯示的按鈕，至少保留一個。 */
+    val enabledToolbarButtons: Set<ToolbarButton> = DEFAULT_TOOLBAR_ENABLED,
     /**
      * 按鍵和候選字格顯示倉頡字根。由啟用的輸入方案決定（只啟用粵拼時不顯示），不另外儲存；
      * 見 UserSettings.keyboardOnScreen。
@@ -204,7 +260,36 @@ data class KeyboardSettings(
      * 見 UserSettings.keyboardOnScreen。
      */
     val splitSpace: SplitSpaceOrder? = null,
-)
+) {
+    /** 工具列實際要顯示的按鈕，依使用者設定的次序排列。 */
+    val visibleToolbarButtons: List<ToolbarButton>
+        get() = toolbarOrder.filter { it in enabledToolbarButtons }
+
+    /** 啟用或隱藏一個工具列按鈕；至少保留一個按鈕顯示。 */
+    fun withToolbarButtonEnabled(button: ToolbarButton, enabled: Boolean): KeyboardSettings {
+        val next = if (enabled) enabledToolbarButtons + button else enabledToolbarButtons - button
+        return if (next.isEmpty()) this else copy(enabledToolbarButtons = next)
+    }
+
+    /** 把工具列按鈕移前（offset 為負）或移後。 */
+    fun withToolbarButtonMoved(button: ToolbarButton, offset: Int): KeyboardSettings {
+        val from = toolbarOrder.indexOf(button)
+        val to = (from + offset).coerceIn(toolbarOrder.indices)
+        if (from < 0 || from == to) return this
+        return copy(toolbarOrder = toolbarOrder.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    companion object {
+        val DEFAULT_TOOLBAR_ORDER = listOf(
+            ToolbarButton.Clipboard,
+            ToolbarButton.Handwriting,
+            ToolbarButton.Translate,
+            ToolbarButton.Rewrite,
+            ToolbarButton.Settings,
+        )
+        val DEFAULT_TOOLBAR_ENABLED = ToolbarButton.entries.toSet()
+    }
+}
 
 /** 分邊次序：分邊時空白鍵哪一半選中文。 */
 enum class SplitSpaceOrder {

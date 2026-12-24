@@ -46,6 +46,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -85,9 +86,10 @@ import com.jetpiggy.ginput.keyboard.ClipboardContent
 import com.jetpiggy.ginput.keyboard.KeyboardColors
 import com.jetpiggy.ginput.keyboard.KeyboardScreen
 import com.jetpiggy.ginput.keyboard.NavigationBarSpace
-import com.jetpiggy.ginput.keyboard.colors
+import com.jetpiggy.ginput.keyboard.keyGlass
 import com.jetpiggy.ginput.keyboard.keyShadow
 import com.jetpiggy.ginput.keyboard.keyboardBackground
+import com.jetpiggy.ginput.keyboard.rememberColors
 import com.jetpiggy.ginput.typing.FieldKind
 import com.jetpiggy.ginput.typing.KeyboardState
 import kotlinx.coroutines.launch
@@ -205,7 +207,12 @@ private fun Modifier.scaled(width: Dp, scale: Float): Modifier = layout { measur
 
 /** 「鍵盤外觀」頁的主題：目前的主題、深淺和小樣本，按一下打開主題頁。 */
 @Composable
-internal fun ThemeRow(theme: KeyboardTheme, mode: ThemeMode, onClick: () -> Unit) {
+internal fun ThemeRow(
+    theme: KeyboardTheme,
+    mode: ThemeMode,
+    customTheme: CustomThemeSettings = CustomThemeSettings(),
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -223,7 +230,7 @@ internal fun ThemeRow(theme: KeyboardTheme, mode: ThemeMode, onClick: () -> Unit
             ),
             modifier = Modifier.weight(1f),
         )
-        ThemeSwatch(theme, mode)
+        ThemeSwatch(theme, mode, customTheme)
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
@@ -241,6 +248,7 @@ internal fun ThemeGrid(
     state: LazyGridState,
     selected: KeyboardTheme,
     dark: Boolean,
+    customTheme: CustomThemeSettings = CustomThemeSettings(),
     onSelect: (KeyboardTheme) -> Unit,
     header: (@Composable () -> Unit)?,
 ) {
@@ -271,7 +279,7 @@ internal fun ThemeGrid(
                 )
             }
             items(KeyboardTheme.entries.filter { it.series == series }, key = { it }) { theme ->
-                ThemeOption(theme, theme.colors(dark), selected = theme == selected) { onSelect(theme) }
+                ThemeOption(theme, theme.rememberColors(dark, customTheme), selected = theme == selected) { onSelect(theme) }
             }
         }
     }
@@ -343,7 +351,12 @@ internal fun SeriesTabs(state: LazyGridState, header: Boolean) {
  * 主題頁頂部：縮小的鍵盤預覽，右邊是目前的主題；下面是「跟隨系統／淺色／深色」，這是鍵盤真正的設定，預覽和樣本跟着它。
  */
 @Composable
-internal fun ThemeHeader(keyboard: KeyboardSettings, onModeChange: (ThemeMode) -> Unit, modifier: Modifier = Modifier) {
+internal fun ThemeHeader(
+    keyboard: KeyboardSettings,
+    onModeChange: (ThemeMode) -> Unit,
+    onOpenCustomTheme: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val scale = minOf(THEME_PREVIEW_SCALE, (screenWidth - ThemePageMargin * 2 - ThemeHeaderGap - ThemeInfoMinWidth) / screenWidth)
     val gap = with(LocalDensity.current) { ThemeHeaderGap.roundToPx() }
@@ -364,6 +377,14 @@ internal fun ThemeHeader(keyboard: KeyboardSettings, onModeChange: (ThemeMode) -
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (onOpenCustomTheme != null && keyboard.theme == KeyboardTheme.Custom) {
+                        TextButton(
+                            onClick = onOpenCustomTheme,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.custom_theme_edit_action))
+                        }
+                    }
                 }
             },
         ) { measurables, constraints ->
@@ -499,8 +520,12 @@ private fun MiniKeyboard(colors: KeyboardColors, modifier: Modifier) {
 
 /** 設定主頁「鍵盤外觀」和「鍵盤外觀」頁主題旁邊的小樣本：只有三行按鍵，看得出主題的顏色。只是圖案，TalkBack 不讀。 */
 @Composable
-internal fun ThemeSwatch(theme: KeyboardTheme, mode: ThemeMode) {
-    val colors = theme.colors(mode.dark(isSystemInDarkTheme()))
+internal fun ThemeSwatch(
+    theme: KeyboardTheme,
+    mode: ThemeMode,
+    customTheme: CustomThemeSettings = CustomThemeSettings(),
+) {
+    val colors = theme.rememberColors(mode.dark(isSystemInDarkTheme()), customTheme)
     Column(
         modifier = Modifier
             .width(48.dp)
@@ -545,7 +570,8 @@ private fun RowScope.MiniKey(color: Color, colors: KeyboardColors, weight: Float
             .weight(weight)
             .fillMaxHeight()
             .keyShadow(colors.keyShadow, corner)
-            .background(color, RoundedCornerShape(corner)),
+            .background(color, RoundedCornerShape(corner))
+            .keyGlass(colors.glass, corner),
     )
 }
 
@@ -553,6 +579,7 @@ private fun RowScope.MiniKey(color: Color, colors: KeyboardColors, weight: Float
 internal fun themeName(theme: KeyboardTheme): String = stringResource(
     when (theme) {
         KeyboardTheme.Default -> R.string.theme_default
+        KeyboardTheme.Monet -> R.string.theme_monet
         KeyboardTheme.MilkTea -> R.string.theme_milk_tea
         KeyboardTheme.Tram -> R.string.theme_tram
         KeyboardTheme.Harbour -> R.string.theme_harbour
@@ -578,6 +605,8 @@ internal fun themeName(theme: KeyboardTheme): String = stringResource(
         KeyboardTheme.Ink -> R.string.theme_ink
         KeyboardTheme.Retro -> R.string.theme_retro
         KeyboardTheme.Morandi -> R.string.theme_morandi
+        KeyboardTheme.FrostedGlass -> R.string.theme_frosted_glass
+        KeyboardTheme.Custom -> R.string.theme_custom
     },
 )
 

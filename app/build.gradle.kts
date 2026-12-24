@@ -7,7 +7,6 @@ import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -33,14 +32,14 @@ fun String.asBuildConfigString(): String =
 
 android {
     namespace = "com.jetpiggy.ginput"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.jetpiggy.ginput"
         minSdk = 28
-        targetSdk = 36
-        versionCode = 24
-        versionName = "1.2.0"
+        targetSdk = 37
+        versionCode = 25
+        versionName = "1.2.1"
 
         // 當機回報（ADR 0001）：沒有 DSN 就不啟用 Sentry。
         buildConfigField("String", "SENTRY_DSN", localProperty("SENTRY_DSN").asBuildConfigString())
@@ -94,9 +93,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         buildConfig = true
         compose = true
@@ -139,7 +135,8 @@ androidComponents {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    // 2026.09.00（Compose 1.12.1 / Material 3 1.4.0）對應 compileSdk 37（android-37.0）；2026.11+（Compose 1.13）起要求 37.1。
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
 
     implementation(composeBom)
 
@@ -154,6 +151,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    // Material 3 1.4+ 不再傳遞引入 material-icons-core，升級 Compose BOM 後需明確宣告。
+    implementation("androidx.compose.material:material-icons-core")
     // 當機回報（MIT）；連帶 epitaph（MIT）。
     implementation("io.sentry:sentry-android-core:8.57.0")
     // 手寫（ADR 0013、0014）：Google ML Kit 數位墨水辨識，專有授權，不是開源；預設關閉。

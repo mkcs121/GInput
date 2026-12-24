@@ -20,7 +20,9 @@
 """
 
 import math
+import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,15 +32,36 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
-CHROME = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+
+
+def find_browser() -> Path:
+    """尋找本機的 Chrome 或 Microsoft Edge（支援 --headless=new 截圖）。"""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    candidates = [
+        Path("C:/Program Files/Google/Chrome/Application/chrome.exe"),
+        Path("C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"),
+        local / "Google/Chrome/Application/chrome.exe",
+        Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"),
+        Path("C:/Program Files/Microsoft/Edge/Application/msedge.exe"),
+        local / "Microsoft/Edge/Application/msedge.exe",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    for name in ("chrome", "msedge", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    raise FileNotFoundError("找不到 Google Chrome 或 Microsoft Edge，無法渲染 Play 商店主題圖片。")
 ART = Path(__file__).resolve().parent / "art"
 TYPING = ART / "typing.png"
 TYPING_MONO = ART / "typing-mono.png"
 BANNER = ART / "flying.png"
 
-TEAL = "#2EB8A6"
-INK = "#1C1C1C"
-BLUE_DARK = "#3F75A8"
+TEAL = "#2563EB"
+GRADIENT_STOPS = ("#1E40AF", "#2563EB", "#3B82F6")
+INK = "#FFFFFF"
+BLUE_DARK = "#1E3A8A"
 
 # 圖示先畫在 108dp 的大畫布上，每 dp 16 像素，再縮成各種密度。
 DP = 16
@@ -116,8 +139,15 @@ def fit_safe_zone(art: Image.Image) -> Image.Image:
 
 
 def stencil() -> Image.Image:
-    """剪影是白底黑色的圖；主題圖示只用 alpha 再由系統上色，所以黑色變成不透明，白色變成透明。"""
-    gray = Image.open(TYPING_MONO).convert("L")
+    """主題圖示只用 alpha 再由系統上色；支援透明底 RGBA（直接取 alpha）或白底黑剪影（反相灰階）。"""
+    src = Image.open(TYPING_MONO)
+    if "A" in src.getbands():
+        alpha = src.getchannel("A")
+        if alpha.getextrema()[0] < 255:
+            art = Image.new("RGBA", src.size, (0, 0, 0, 0))
+            art.putalpha(alpha)
+            return art
+    gray = src.convert("L")
     art = Image.new("RGBA", gray.size, (0, 0, 0, 0))
     art.putalpha(gray.point(lambda v: 255 - v))
     return art
@@ -155,9 +185,10 @@ def monochrome_preview(monochrome: Image.Image) -> Image.Image:
 # ---- Play 商店主題圖片 ----
 
 def render(page: Path, png: Path, width: int, height: int, profile: Path) -> None:
+    browser = find_browser()
     subprocess.run(
         [
-            str(CHROME),
+            str(browser),
             "--headless=new",
             "--disable-gpu",
             "--hide-scrollbars",
@@ -173,12 +204,12 @@ def render(page: Path, png: Path, width: int, height: int, profile: Path) -> Non
         capture_output=True,
     )
     if not png.exists():
-        raise RuntimeError(f"Chrome 沒有輸出 {png}")
+        raise RuntimeError(f"{browser.name} 沒有輸出 {png}")
 
 
 FEATURE_W, FEATURE_H = 1024, 500
 # 飛行插圖縮放後放在左邊、上下置中；字放在右邊。
-BANNER_SCALE = 0.52
+BANNER_SCALE = 0.65
 BANNER_LEFT, TEXT_GAP, TEXT_RIGHT = 40, 40, 40
 
 FEATURE_TEXT = {
@@ -199,29 +230,28 @@ FEATURE_TEXT = {
 }
 
 
+def linear_gradient_bg(width: int, height: int) -> Image.Image:
+    """產生 135°（左上至右下）三段品牌藍系線性漸層底圖（RGBA），與 Android drawable 及 Compose 一致。"""
+    c0, c1, c2 = [np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32) for h in GRADIENT_STOPS]
+    x = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, :]
+    y = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    t = (x + y) * 0.5
+    rgb = np.where(
+        t[..., None] <= 0.5,
+        c0 + (c1 - c0) * (t[..., None] * 2.0),
+        c1 + (c2 - c1) * ((t[..., None] - 0.5) * 2.0),
+    )
+    alpha = np.full((height, width, 1), 255.0, dtype=np.float32)
+    return Image.fromarray(np.concatenate([np.clip(rgb, 0, 255), alpha], axis=2).round().astype(np.uint8), "RGBA")
+
+
 def banner_art() -> tuple[Image.Image, int]:
-    """把飛行插圖放在品牌青綠底上，回傳 1024 × 500 的圖，以及字的左邊位置。
-
-    插圖的背景接近平均的青綠色，但不是準確的品牌青綠，而且有壓縮雜點；直接貼上去，四周會見到一個方框。
-    所以和背景色相近的點一律換成品牌青綠，飛豬的邊緣按和背景色的距離漸變，飛豬本身不變。
-    """
-    rgb = np.asarray(Image.open(BANNER).convert("RGB"), dtype=np.float32)
-    edges = np.concatenate([rgb[:8].reshape(-1, 3), rgb[-8:].reshape(-1, 3)])
-    background = np.median(edges, axis=0)
-    distance = np.linalg.norm(rgb - background, axis=2)
-    alpha = np.clip((distance - 8) / 32, 0, 1)[..., None]
-    brand = np.array([int(TEAL[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
-    fixed = Image.fromarray(np.clip(rgb * alpha + brand * (1 - alpha), 0, 255).round().astype(np.uint8))
-
-    # 只取飛豬、屁雲和鍵盤的範圍，四邊多留一點背景，縮放時邊緣才乾淨。
-    ys, xs = np.nonzero(distance > 25)
-    pad = 8
-    content = fixed.crop((max(0, xs.min() - pad), max(0, ys.min() - pad),
-                          min(fixed.width, xs.max() + 1 + pad), min(fixed.height, ys.max() + 1 + pad)))
+    """把去背後的飛行插圖疊在品牌藍系漸層底上，回傳 1024 × 500 的圖，以及字的左邊位置。"""
+    content = flying_cutout()
     size = (round(content.width * BANNER_SCALE), round(content.height * BANNER_SCALE))
-    canvas = Image.new("RGB", (FEATURE_W, FEATURE_H), TEAL)
-    canvas.paste(content.resize(size, Image.LANCZOS), (BANNER_LEFT - round(pad * BANNER_SCALE), (FEATURE_H - size[1]) // 2))
-    return canvas, BANNER_LEFT + size[0] + TEXT_GAP
+    canvas = linear_gradient_bg(FEATURE_W, FEATURE_H)
+    canvas.alpha_composite(content.resize(size, Image.LANCZOS), (BANNER_LEFT, (FEATURE_H - size[1]) // 2))
+    return canvas.convert("RGB"), BANNER_LEFT + size[0] + TEXT_GAP
 
 
 # ---- 設定頁的插圖 ----
@@ -263,15 +293,15 @@ def feature_html(art_href: str, text_left: int, text: dict) -> str:
     return f"""<!doctype html>
 <html lang="{text['lang']}"><head><meta charset="utf-8"><style>
 html,body{{margin:0;padding:0;width:{FEATURE_W}px;height:{FEATURE_H}px;overflow:hidden}}
-body{{background:{TEAL};font-family:'Noto Sans HK','Noto Sans TC',sans-serif;color:{INK};position:relative}}
+body{{background:linear-gradient(135deg,{GRADIENT_STOPS[0]} 0%,{GRADIENT_STOPS[1]} 50%,{GRADIENT_STOPS[2]} 100%);font-family:'Noto Sans HK','Noto Sans TC',sans-serif;color:{INK};position:relative}}
 .art{{position:absolute;left:0;top:0;width:{FEATURE_W}px;height:{FEATURE_H}px}}
 .text{{position:absolute;left:{text_left}px;top:0;bottom:0;width:{width}px;
   display:flex;flex-direction:column;justify-content:center;align-items:flex-start}}
 h1{{margin:0;font-size:76px;font-weight:900;line-height:1}}
 h2{{margin:12px 0 0;font-size:{text['subtitle_size']}px;font-weight:900;line-height:1.15}}
 p{{margin:14px 0 0;font-size:25px;font-weight:700;opacity:.82;line-height:1.35}}
-.bubble{{margin-top:26px;background:#fff;border-radius:26px 26px 26px 6px;padding:12px 24px;white-space:nowrap;
-  font-size:30px;font-weight:500;box-shadow:0 8px 20px rgba(28,28,28,.18)}}
+.bubble{{margin-top:26px;background:#fff;color:#0F172A;border-radius:26px 26px 26px 6px;padding:12px 24px;white-space:nowrap;
+  font-size:30px;font-weight:500;box-shadow:0 8px 20px rgba(15,23,42,.22)}}
 .bubble b{{color:{BLUE_DARK};font-weight:700}}
 </style></head><body>
 <img class="art" src="{art_href}" alt="">
@@ -295,7 +325,7 @@ def main() -> None:
 
     foreground = fit_safe_zone(Image.open(TYPING).convert("RGBA"))
     save_densities(foreground, res, "ic_launcher_foreground")
-    full = Image.new("RGBA", (CANVAS, CANVAS), TEAL)
+    full = linear_gradient_bg(CANVAS, CANVAS)
     full.alpha_composite(foreground)
     visible(full).resize((512, 512), Image.LANCZOS).save(graphics / "icon-512.png", optimize=True)
 
