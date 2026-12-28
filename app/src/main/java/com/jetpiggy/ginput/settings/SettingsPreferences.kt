@@ -51,6 +51,8 @@ internal object SettingsPreferences {
     private const val CUSTOM_THEME_KEY = "custom_theme_key"
     private const val CUSTOM_THEME_FUNCTION_KEY = "custom_theme_function_key"
     private const val CUSTOM_THEME_ACCENT = "custom_theme_accent"
+    private const val CUSTOM_THEME_REMEMBERED_CHIP = "custom_theme_remembered_chip"
+    private const val CUSTOM_THEME_REMEMBERED_TEXT = "custom_theme_remembered_text"
     private const val CUSTOM_THEME_KEY_ALPHA = "custom_theme_key_alpha"
     private const val CUSTOM_THEME_FROSTED_GLASS = "custom_theme_frosted_glass"
     private const val CUSTOM_THEME_PHOTO_VERSION = "custom_theme_photo_version"
@@ -177,6 +179,8 @@ internal object SettingsPreferences {
             keyArgb = number(CUSTOM_THEME_KEY, customDefaults.keyArgb),
             functionKeyArgb = number(CUSTOM_THEME_FUNCTION_KEY, customDefaults.functionKeyArgb),
             accentArgb = number(CUSTOM_THEME_ACCENT, customDefaults.accentArgb),
+            rememberedChipArgb = number(CUSTOM_THEME_REMEMBERED_CHIP, customDefaults.rememberedChipArgb),
+            rememberedTextArgb = number(CUSTOM_THEME_REMEMBERED_TEXT, customDefaults.rememberedTextArgb),
             keyAlphaPercent = number(CUSTOM_THEME_KEY_ALPHA, customDefaults.keyAlphaPercent)
                 .coerceIn(CustomThemeSettings.MIN_KEY_ALPHA, CustomThemeSettings.MAX_KEY_ALPHA),
             frostedGlass = flag(CUSTOM_THEME_FROSTED_GLASS, customDefaults.frostedGlass),
@@ -300,6 +304,8 @@ internal object SettingsPreferences {
         CUSTOM_THEME_KEY to settings.keyboard.customTheme.keyArgb,
         CUSTOM_THEME_FUNCTION_KEY to settings.keyboard.customTheme.functionKeyArgb,
         CUSTOM_THEME_ACCENT to settings.keyboard.customTheme.accentArgb,
+        CUSTOM_THEME_REMEMBERED_CHIP to settings.keyboard.customTheme.rememberedChipArgb,
+        CUSTOM_THEME_REMEMBERED_TEXT to settings.keyboard.customTheme.rememberedTextArgb,
         CUSTOM_THEME_KEY_ALPHA to settings.keyboard.customTheme.keyAlphaPercent,
         CUSTOM_THEME_FROSTED_GLASS to settings.keyboard.customTheme.frostedGlass,
         CUSTOM_THEME_PHOTO_VERSION to settings.keyboard.customTheme.photoVersion,

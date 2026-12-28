@@ -81,7 +81,7 @@
     <string name="order_frequency">Most common first</string>
     <string name="order_windows">Windows order</string>
     <string name="remember_candidates">Remember picks</string>
-    <string name="remember_candidates_summary">Characters, English words and phrases you enter twice move to the front, highlighted in blue (Chinese in most-common-first order only). With continuous typing on, it also remembers which characters go together, for better sentences</string>
+    <string name="remember_candidates_summary">Characters, English words and phrases you enter twice move to the front with a highlighted badge (Chinese in most-common-first order only). With continuous typing on, it also remembers which characters go together, for better sentences</string>
     <string name="continuous_typing">Continuous typing</string>
     <string name="continuous_typing_summary">Type the codes of several characters in a row in Quick or Cangjie and pick the whole sentence. Quick can guess wrong, so check before you pick. Long-press the sentence to fix a character</string>
     <string name="handwriting">Handwriting</string>
@@ -217,6 +217,8 @@
     <string name="custom_theme_color_key">Key color</string>
     <string name="custom_theme_color_function_key">Function key color</string>
     <string name="custom_theme_color_accent">Accent color</string>
+    <string name="custom_theme_color_remembered_chip">Remembered chip color</string>
+    <string name="custom_theme_color_remembered_text">Remembered text color</string>
     <string name="custom_theme_hex_label">6-digit hex color (RRGGBB)</string>
     <string name="custom_theme_style_section">Key style</string>
     <string name="custom_theme_key_opacity">Key opacity</string>

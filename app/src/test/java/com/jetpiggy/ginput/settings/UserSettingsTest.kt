@@ -296,6 +296,8 @@ class UserSettingsTest {
             keyArgb = 0xFF203040.toInt(),
             functionKeyArgb = 0xFF152535.toInt(),
             accentArgb = 0xFF00897B.toInt(),
+            rememberedChipArgb = 0xFF163524.toInt(),
+            rememberedTextArgb = 0xFF98E0B2.toInt(),
             keyAlphaPercent = 65,
             frostedGlass = true,
             photoVersion = 3,

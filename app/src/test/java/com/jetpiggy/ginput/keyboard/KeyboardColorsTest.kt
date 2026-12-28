@@ -40,7 +40,7 @@ class KeyboardColorsTest {
         Check("label 對 background", 4.5, { it.label }, null),
         Check("secondaryLabel 對 key", 4.5, { it.secondaryLabel }, { it.key }),
         Check("secondaryLabel 對 background", 4.5, { it.secondaryLabel }, null),
-        // 記憶字在候選列和候選字格都有淺藍底；「空白鍵選中文」模式的首選字用突出一級的底。
+        // 記憶字在候選列和候選字格都有主題色底；「空白鍵選中文」模式的首選字用突出一級的底。
         Check("remembered 對 rememberedChip", 4.5, { it.remembered }, { it.rememberedChip }),
         Check("remembered 對 rememberedChipMarked", 4.5, { it.remembered }, { it.rememberedChipMarked }),
         // Shift 的圖示和大寫鎖定的 Shift 本身至少 3:1。
@@ -108,6 +108,14 @@ class KeyboardColorsTest {
         assertEquals(emptyList<String>(), failures)
         val glassColors = customKeyboardColors(CustomThemeSettings(frostedGlass = true))
         assertNotNull(glassColors.glass)
+        val customRemembered = customKeyboardColors(
+            CustomThemeSettings(
+                rememberedChipArgb = 0xFFFAD4E1.toInt(),
+                rememberedTextArgb = 0xFF802345.toInt(),
+            ),
+        )
+        assertEquals(Color(0xFFFAD4E1), customRemembered.rememberedChip)
+        assertEquals(Color(0xFF802345), customRemembered.remembered)
     }
 
     @Test

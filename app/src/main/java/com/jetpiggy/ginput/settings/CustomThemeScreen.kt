@@ -121,9 +121,35 @@ private val AccentSwatches = listOf(
     0xFFE53935.toInt(),
 )
 
+private val RememberedChipSwatches = listOf(
+    0xFF1A3154.toInt(),
+    0xFF0D393A.toInt(),
+    0xFF163524.toInt(),
+    0xFF3D2818.toInt(),
+    0xFF44212E.toInt(),
+    0xFFDBEAFE.toInt(),
+    0xFFC0F0E4.toInt(),
+    0xFFCFE5D2.toInt(),
+    0xFFF7E4BA.toInt(),
+    0xFFFAD4E1.toInt(),
+)
+
+private val RememberedTextSwatches = listOf(
+    0xFF93C5FD.toInt(),
+    0xFF84F0D6.toInt(),
+    0xFF98E0B2.toInt(),
+    0xFFF6CD7C.toInt(),
+    0xFFF7BDD0.toInt(),
+    0xFF1E40AF.toInt(),
+    0xFF0A4F4B.toInt(),
+    0xFF144A2E.toInt(),
+    0xFF6B4200.toInt(),
+    0xFF802345.toInt(),
+)
+
 /**
  * 自訂主題與相片背景頁：頂部即時預覽鍵盤，下面可從相簿選擇相片背景、調整遮罩深淺與色調、
- * 自選底色／按鍵／功能鍵／強調色、按鍵不透明度以及磨砂玻璃效果。
+ * 自選底色／按鍵／功能鍵／強調色／記憶字配色、按鍵不透明度以及磨砂玻璃效果。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -290,6 +316,18 @@ internal fun CustomThemePage(
                     selectedArgb = custom.accentArgb,
                     swatches = AccentSwatches,
                     onSelect = { argb -> updateCustom { it.copy(accentArgb = argb) } },
+                )
+                ColorPaletteRow(
+                    title = stringResource(R.string.custom_theme_color_remembered_chip),
+                    selectedArgb = custom.rememberedChipArgb,
+                    swatches = RememberedChipSwatches,
+                    onSelect = { argb -> updateCustom { it.copy(rememberedChipArgb = argb) } },
+                )
+                ColorPaletteRow(
+                    title = stringResource(R.string.custom_theme_color_remembered_text),
+                    selectedArgb = custom.rememberedTextArgb,
+                    swatches = RememberedTextSwatches,
+                    onSelect = { argb -> updateCustom { it.copy(rememberedTextArgb = argb) } },
                 )
 
                 SectionTitle(stringResource(R.string.custom_theme_style_section))

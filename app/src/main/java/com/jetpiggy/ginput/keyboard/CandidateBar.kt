@@ -829,7 +829,7 @@ private fun RowScope.ItemsRow(resetKey: Any, content: LazyListScope.() -> Unit) 
     }
 }
 
-/** 候選字的底色：記憶字用淺藍底，「空白鍵選中文」模式的首選字用突出一級的底；都不是就用 plain。 */
+/** 候選字的底色：記憶字用主題色底，「空白鍵選中文」模式的首選字用突出一級的底；都不是就用 plain。 */
 internal fun KeyboardColors.candidateBackground(remembered: Boolean, marked: Boolean, plain: Color): Color = when {
     remembered && marked -> rememberedChipMarked
     remembered -> rememberedChip
@@ -841,7 +841,7 @@ internal fun KeyboardColors.candidateBackground(remembered: Boolean, marked: Boo
 private val CandidatePadding = 12.dp
 
 /**
- * 記憶字用淺藍底藍字；記憶字可以長按（選擇忘記它），整句候選也可以長按（改字）。framed：改字時原本的字，加框標示。
+ * 記憶字用主題色底與主題色字；記憶字可以長按（選擇忘記它），整句候選也可以長按（改字）。framed：改字時原本的字，加框標示。
  * TalkBack 讀出字的本身，記憶字另外讀出「記憶字」，原本的字讀出「原本的字」。
  */
 @Composable

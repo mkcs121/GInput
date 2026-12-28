@@ -187,6 +187,10 @@ data class CustomThemeSettings(
     val keyArgb: Int = DEFAULT_KEY,
     val functionKeyArgb: Int = DEFAULT_FUNCTION_KEY,
     val accentArgb: Int = DEFAULT_ACCENT,
+    /** 記憶字的底色（候選列和候選字格）。 */
+    val rememberedChipArgb: Int = DEFAULT_REMEMBERED_CHIP,
+    /** 記憶字的文字顏色。 */
+    val rememberedTextArgb: Int = DEFAULT_REMEMBERED_TEXT,
     /** 按鍵底色的不透明度百分比（20% 至 100%），配相片背景時可調半透明。 */
     val keyAlphaPercent: Int = DEFAULT_KEY_ALPHA,
     /** 是否套用磨砂玻璃的高光與邊框效果。 */
@@ -205,6 +209,8 @@ data class CustomThemeSettings(
         const val DEFAULT_KEY = 0xFF343B4D.toInt()
         const val DEFAULT_FUNCTION_KEY = 0xFF282E3D.toInt()
         const val DEFAULT_ACCENT = 0xFF6B9EFF.toInt()
+        const val DEFAULT_REMEMBERED_CHIP = 0xFF1A3154.toInt()
+        const val DEFAULT_REMEMBERED_TEXT = 0xFF93C5FD.toInt()
         const val MIN_KEY_ALPHA = 20
         const val DEFAULT_KEY_ALPHA = 85
         const val MAX_KEY_ALPHA = 100

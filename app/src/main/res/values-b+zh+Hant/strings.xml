@@ -80,7 +80,7 @@
     <string name="order_frequency">常用度次序</string>
     <string name="order_windows">Windows 次序</string>
     <string name="remember_candidates">記憶字</string>
-    <string name="remember_candidates_summary">選過兩次的字和常打的英文字詞與句子排在最前，以淺藍底標示（中文只限常用度次序）；開了連打的話，也記住前後兩個字，令整句候選更準</string>
+    <string name="remember_candidates_summary">選過兩次的字和常打的英文字詞與句子排在最前，以主題色底標示（中文只限常用度次序）；開了連打的話，也記住前後兩個字，令整句候選更準</string>
     <string name="continuous_typing">連打</string>
     <string name="continuous_typing_summary">速成和倉頡可以連續打幾個字的碼，候選列出整句；速成會猜錯，要看清楚才選；長按整句可以改字</string>
     <string name="handwriting">手寫</string>
@@ -215,6 +215,8 @@
     <string name="custom_theme_color_key">按鍵底色</string>
     <string name="custom_theme_color_function_key">功能鍵底色</string>
     <string name="custom_theme_color_accent">強調色</string>
+    <string name="custom_theme_color_remembered_chip">記憶字底色</string>
+    <string name="custom_theme_color_remembered_text">記憶字文字顏色</string>
     <string name="custom_theme_hex_label">六位十六進位色碼（RRGGBB）</string>
     <string name="custom_theme_style_section">按鍵樣式</string>
     <string name="custom_theme_key_opacity">按鍵不透明度</string>
