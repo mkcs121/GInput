@@ -80,7 +80,7 @@
     <string name="order_frequency">常用度次序</string>
     <string name="order_windows">Windows 次序</string>
     <string name="remember_candidates">記憶字</string>
-    <string name="remember_candidates_summary">選過兩次的字排在最前，以淺藍底標示（只限常用度次序）；開了連打的話，也記住前後兩個字，令整句候選更準</string>
+    <string name="remember_candidates_summary">選過兩次的字和常打的英文字詞與句子排在最前，以淺藍底標示（中文只限常用度次序）；開了連打的話，也記住前後兩個字，令整句候選更準</string>
     <string name="continuous_typing">連打</string>
     <string name="continuous_typing_summary">速成和倉頡可以連續打幾個字的碼，候選列出整句；速成會猜錯，要看清楚才選；長按整句可以改字</string>
     <string name="handwriting">手寫</string>
@@ -100,7 +100,7 @@
     <string name="handwriting_download_failed">未能下載手寫模型，請檢查網絡</string>
     <string name="handwriting_retry">再試</string>
     <string name="clear_memory">清除全部記憶</string>
-    <string name="clear_memory_summary">全部記憶字回到原來的位置，連打記住的前後兩個字和最近使用的 Emoji 也會清除</string>
+    <string name="clear_memory_summary">全部記憶字、記住的英文字詞與句子回到原來的位置，連打記住的前後兩個字和最近使用的 Emoji 也會清除</string>
     <string name="clear_memory_confirm_title">清除全部記憶？</string>
     <string name="clear_memory_confirm">清除</string>
     <string name="clear_memory_done">已清除全部記憶</string>

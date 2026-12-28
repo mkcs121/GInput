@@ -351,7 +351,15 @@ internal fun CandidateBar(
                             item { BarDivider(colors) }
                         }
                         items(state.englishSuggestions) { word ->
-                            BarItem(word, colors, english = true) { onKey(KeyAction.PickEnglish(word)) }
+                            val remembered = word in state.rememberedEnglish
+                            BarItem(
+                                text = word,
+                                colors = colors,
+                                remembered = remembered,
+                                english = true,
+                                onLongPress = if (remembered) ({ onPrompt(BarPrompt.Forget(word)) }) else null,
+                                longPressLabel = if (remembered) forgetLabel else null,
+                            ) { onKey(KeyAction.PickEnglish(word)) }
                         }
                     }
                     if (state.candidates.size > CANDIDATE_GRID_THRESHOLD) {
@@ -365,6 +373,26 @@ internal fun CandidateBar(
                             BarItem(symbol, colors, marked = symbol == state.writtenSymbol) {
                                 onKey(KeyAction.PickRelatedSymbol(symbol))
                             }
+                        }
+                    }
+                    CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
+                }
+                state.englishNextWords.isNotEmpty() -> {
+                    if (chineseTools) {
+                        ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
+                        BarDivider(colors)
+                    }
+                    val forgetLabel = stringResource(R.string.forget_button)
+                    ItemsRow(resetKey = state.englishNextWords) {
+                        items(state.englishNextWords) { word ->
+                            BarItem(
+                                text = word,
+                                colors = colors,
+                                remembered = true,
+                                english = true,
+                                onLongPress = { onPrompt(BarPrompt.Forget(word)) },
+                                longPressLabel = forgetLabel,
+                            ) { onKey(KeyAction.PickEnglishNextWord(word)) }
                         }
                     }
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }

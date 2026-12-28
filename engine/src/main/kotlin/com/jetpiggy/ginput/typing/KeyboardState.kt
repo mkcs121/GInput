@@ -13,6 +13,10 @@ data class KeyboardState(
     /** 英漢詞典的譯詞：候選列排在候選字和英文建議之間，候選字格排在全部候選字後面。 */
     val translations: List<String> = emptyList(),
     val englishSuggestions: List<String> = emptyList(),
+    /** 英文建議中屬於記憶字的字詞（常打的英文單字、專有名詞或自創詞）。 */
+    val rememberedEnglish: Set<String> = emptySet(),
+    /** 寫入英文後，根據常用英文句子記憶預測的下一個英文字（尚未輸入下一個字母時顯示）。 */
+    val englishNextWords: List<String> = emptyList(),
     val associations: List<String> = emptyList(),
     /** Emoji 關鍵字找到的 Emoji，固定在候選列最右邊、聯想後面；和聯想一起收起。 */
     val keywordEmoji: List<String> = emptyList(),

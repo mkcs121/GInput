@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.clipboard.ClipboardHistoryFile
 import com.jetpiggy.ginput.dictionary.CandidateMemoryFile
+import com.jetpiggy.ginput.dictionary.EnglishMemoryFile
+import com.jetpiggy.ginput.dictionary.EnglishPhraseMemoryFile
 import com.jetpiggy.ginput.dictionary.PairMemoryFile
 import com.jetpiggy.ginput.emoji.EmojiRecentsFile
 import com.jetpiggy.ginput.engine.CangjieGeneration
@@ -303,6 +305,8 @@ private fun ClearMemoryRow(snackbar: SnackbarHostState) {
                         withContext(Dispatchers.IO) {
                             CandidateMemoryFile.delete(context)
                             PairMemoryFile.delete(context)
+                            EnglishMemoryFile.delete(context)
+                            EnglishPhraseMemoryFile.delete(context)
                             EmojiRecentsFile.delete(context)
                         }
                         CandidateMemoryFile.clears.emit(Unit)

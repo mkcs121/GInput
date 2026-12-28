@@ -23,6 +23,8 @@ class CandidateEngine(
     private val dictionary: Dictionary,
     private val memory: CandidateMemory = CandidateMemory(),
     private val pairs: PairMemory = PairMemory(),
+    private val english: EnglishMemory = EnglishMemory(),
+    private val englishPhrases: EnglishPhraseMemory = EnglishPhraseMemory(),
     private val canDisplay: (String) -> Boolean = { true },
     private val converter: ChineseConverter = OpenCcChineseConverter,
 ) {
@@ -102,7 +104,7 @@ class CandidateEngine(
         if (schemes.isEmpty() || code.length < 2) return ordered
         // 組字剛好是速成或倉頡的一個碼：次序和位置不變。
         if (ordered.any { it.scheme in codeTables }) return ordered
-        if (looksEnglish(typed)) return ordered
+        if (looksEnglish(typed, settings.rememberCandidates)) return ordered
         val tables = schemes.map { codeTables.getValue(it).value }
         // 記憶字關了，搭配記憶也不加分。
         val learned = if (settings.rememberCandidates) pairs else NO_PAIRS
@@ -139,9 +141,10 @@ class CandidateEngine(
      * 組字像英文：第二個字母起有大寫；或者是英文詞庫的字或任何字的開頭；或者去掉詞尾之後是英文詞庫的字
      * （詞庫缺很多變化形，例如 cats、happened）。
      */
-    private fun looksEnglish(typed: String): Boolean {
+    private fun looksEnglish(typed: String, useEnglishMemory: Boolean = true): Boolean {
         if (typed.drop(1).any { it.isUpperCase() }) return true
         val key = typed.lowercase()
+        if (useEnglishMemory && english.hasPrefix(key)) return true
         if (dictionary.englishWords(key, 1).isNotEmpty()) return true
         return englishStems(key).any { it.length >= 2 && dictionary.hasEnglishWord(it) }
     }
@@ -271,15 +274,52 @@ class CandidateEngine(
     /**
      * 英文建議：補全打到一半的英文字，不包括照打的那個字；大小寫跟隨使用者打的
      * （首字母大寫就首字母大寫，全大寫就全大寫）。
+     * 開了記憶字時，常打句子的下一個字排最前，其次是常打的英文單字、專有名詞或自創詞，最後是內建詞典。
      */
-    fun englishSuggestions(typed: String, limit: Int = DEFAULT_ENGLISH_LIMIT): List<String> {
+    fun englishSuggestions(
+        typed: String,
+        limit: Int = DEFAULT_ENGLISH_LIMIT,
+        useMemory: Boolean = true,
+        previousWords: List<String> = emptyList(),
+    ): List<String> {
         val key = typed.lowercase().filter { it in 'a'..'z' }
         if (key.isEmpty()) return emptyList()
-        return dictionary.englishWords(key, limit + 1)
+        val phraseNext = if (useMemory && previousWords.isNotEmpty()) {
+            englishPhrases.nextWordsWithPrefix(previousWords, key, limit + 1)
+        } else {
+            emptyList()
+        }
+        val remembered = if (useMemory) english.suggestions(key, limit + 1) else emptyList()
+        val builtIn = dictionary.englishWords(key, limit + 1)
+        return (phraseNext + remembered + builtIn)
             .map { it.withCaseOf(typed) }
             .filter { it != typed }
-            .distinct()
+            .distinctBy { it.lowercase() }
             .take(limit)
+    }
+
+    /** 根據游標前的英文上文，預測下一個最常接的英文字（尚未輸入下一個字的字母時顯示）。 */
+    fun englishNextWords(before: String, limit: Int = DEFAULT_ENGLISH_LIMIT): List<String> {
+        val previousWords = EnglishPhraseMemory.trailingWords(before)
+        if (previousWords.isEmpty()) return emptyList()
+        return englishPhrases.nextWords(previousWords, limit)
+    }
+
+    fun isRememberedEnglish(word: String): Boolean = english.isRemembered(word)
+
+    /** 記錄使用者寫入的英文單字、專有名詞或自創詞，以及與上文的接字關係。 */
+    fun recordEnglish(word: String, before: String = "") {
+        english.record(word)
+        if (before.isNotEmpty()) {
+            val previousWords = EnglishPhraseMemory.trailingWords(before)
+            if (previousWords.isNotEmpty()) englishPhrases.record(previousWords, word)
+        }
+    }
+
+    /** 忘記目前上文後面接著 word 的英文接字記憶。 */
+    fun forgetEnglishNextWord(before: String, word: String) {
+        val previousWords = EnglishPhraseMemory.trailingWords(before)
+        if (previousWords.isNotEmpty()) englishPhrases.forget(previousWords, word)
     }
 
     private fun String.withCaseOf(typed: String): String = when {
@@ -292,9 +332,11 @@ class CandidateEngine(
     fun recordPick(text: String, simplified: Boolean = false) =
         memory.record(if (simplified) converter.toTraditional(text) else text)
 
-    /** 忘記這個記憶字，讓它回到原來的位置。 */
-    fun forget(text: String, simplified: Boolean = false) =
+    /** 忘記這個記憶字（中文候選字或英文記憶字詞），讓它回到原來的位置。 */
+    fun forget(text: String, simplified: Boolean = false) {
         memory.forget(if (simplified) converter.toTraditional(text) else text)
+        english.forget(text)
+    }
 
     /** 開了連打時，記下寫入的中文裏前後相連的字（搭配記憶）；before 是寫入前游標前的文字。 */
     fun rememberPairs(before: String, text: String, simplified: Boolean = false) =
@@ -310,10 +352,12 @@ class CandidateEngine(
     fun convertScript(text: String, simplified: Boolean): String =
         if (simplified) converter.toSimplified(text) else converter.toTraditional(text)
 
-    /** 忘記全部記憶字和搭配記憶。 */
+    /** 忘記全部記憶字、英文記憶、英文句子記憶和搭配記憶。 */
     fun clearMemory() {
         memory.clear()
         pairs.clear()
+        english.clear()
+        englishPhrases.clear()
     }
 
     /** 以最後寫入的那個字開頭的詞，回傳詞的其餘部分。口語優先關閉時，不出口語詞。 */

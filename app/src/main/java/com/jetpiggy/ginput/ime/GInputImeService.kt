@@ -60,6 +60,8 @@ import com.jetpiggy.ginput.cloudtext.SourceText
 import com.jetpiggy.ginput.cloudtext.TextTask
 import com.jetpiggy.ginput.dictionary.BundledDictionary
 import com.jetpiggy.ginput.dictionary.CandidateMemoryFile
+import com.jetpiggy.ginput.dictionary.EnglishMemoryFile
+import com.jetpiggy.ginput.dictionary.EnglishPhraseMemoryFile
 import com.jetpiggy.ginput.dictionary.PairMemoryFile
 import com.jetpiggy.ginput.emoji.EmojiCatalog
 import com.jetpiggy.ginput.emoji.EmojiCategory
@@ -67,7 +69,11 @@ import com.jetpiggy.ginput.emoji.EmojiRecentsFile
 import com.jetpiggy.ginput.engine.CandidateEngine
 import com.jetpiggy.ginput.engine.CandidateMemory
 import com.jetpiggy.ginput.engine.EmojiKeywords
+import com.jetpiggy.ginput.engine.EnglishMemory
+import com.jetpiggy.ginput.engine.EnglishPhraseMemory
+import com.jetpiggy.ginput.engine.LearnedEnglishTransition
 import com.jetpiggy.ginput.engine.LearnedPair
+import com.jetpiggy.ginput.engine.LearnedWord
 import com.jetpiggy.ginput.engine.OpenCcChineseConverter
 import com.jetpiggy.ginput.engine.PairMemory
 import com.jetpiggy.ginput.engine.Scheme
@@ -213,6 +219,12 @@ class GInputImeService : LifecycleInputMethodService() {
     private val pairsWriter = LatestWriter<List<LearnedPair>>("搭配記憶") {
         PairMemoryFile.save(applicationContext, it)
     }
+    private val englishWriter = LatestWriter<List<LearnedWord>>("英文記憶") {
+        EnglishMemoryFile.save(applicationContext, it)
+    }
+    private val englishPhrasesWriter = LatestWriter<List<LearnedEnglishTransition>>("英文句子記憶") {
+        EnglishPhraseMemoryFile.save(applicationContext, it)
+    }
     private val recentsWriter = LatestWriter<List<String>>("最近使用的 Emoji") {
         EmojiRecentsFile.save(applicationContext, it)
     }
@@ -299,9 +311,21 @@ class GInputImeService : LifecycleInputMethodService() {
                 withContext(Dispatchers.IO) {
                     val memory = CandidateMemory(CandidateMemoryFile.load(applicationContext), onChanged = memoryWriter::save)
                     val pairs = PairMemory(PairMemoryFile.load(applicationContext), onChanged = pairsWriter::save)
+                    val english = EnglishMemory(EnglishMemoryFile.load(applicationContext), onChanged = englishWriter::save)
+                    val englishPhrases = EnglishPhraseMemory(
+                        EnglishPhraseMemoryFile.load(applicationContext),
+                        onChanged = englishPhrasesWriter::save,
+                    )
                     // 手機字型顯示不到的符號不列出（符號碼）。
                     val paint = Paint()
-                    CandidateEngine(BundledDictionary.open(applicationContext), memory, pairs, canDisplay = paint::hasGlyph).also {
+                    CandidateEngine(
+                        BundledDictionary.open(applicationContext),
+                        memory,
+                        pairs,
+                        english,
+                        englishPhrases,
+                        canDisplay = paint::hasGlyph,
+                    ).also {
                         // 粵拼的拼法和連打的碼表在背景先載入，第一次打字時才不會卡一下。
                         val settings = settingsStore.settings.value
                         if (Scheme.Jyutping in settings.enabledSchemes) it.loadJyutping()
@@ -593,6 +617,7 @@ class GInputImeService : LifecycleInputMethodService() {
             KeyAction.Shift -> session.shift()
             is KeyAction.PickCandidate -> session.candidate(action.text)
             is KeyAction.PickEnglish -> session.englishSuggestion(action.word)
+            is KeyAction.PickEnglishNextWord -> session.englishNextWord(action.word)
             is KeyAction.PickAssociation -> session.association(action.text)
             is KeyAction.PickTranslation -> session.translation(action.text)
             is KeyAction.PickRelatedSymbol -> session.relatedSymbol(action.text)

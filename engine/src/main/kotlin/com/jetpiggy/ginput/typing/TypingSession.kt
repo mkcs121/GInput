@@ -3,6 +3,7 @@ package com.jetpiggy.ginput.typing
 import com.jetpiggy.ginput.engine.Candidate
 import com.jetpiggy.ginput.engine.CandidateEngine
 import com.jetpiggy.ginput.engine.EmojiKeywords
+import com.jetpiggy.ginput.engine.EnglishPhraseMemory
 import com.jetpiggy.ginput.engine.SentencePart
 
 /** 游標處影響鍵盤狀態的資料：自動大寫和游標前文字；null 表示未查詢或查不到，保留現有狀態。 */
@@ -73,6 +74,7 @@ class TypingSession(
     private var candidates: List<Candidate> = emptyList()
     private var translations: List<String> = emptyList()
     private var completions: List<String> = emptyList()
+    private var englishNextWords: List<String> = emptyList()
     private var associations: List<String> = emptyList()
     private var keywordEmoji: List<String> = emptyList()
     private var relatedSymbols: List<String> = emptyList()
@@ -260,6 +262,7 @@ class TypingSession(
         editor.commitText(text)
         editor.endBatchEdit()
         appendLocalText(text)
+        englishNextWords = emptyList()
         autoSpace = null
         if (offerRelated && composing) {
             relatedSymbols = Punctuation.relatedTo(text, field)
@@ -324,8 +327,14 @@ class TypingSession(
         finishAction()
     }
 
-    /** 忘記這個記憶字，候選字回到原來的次序。 */
+    /** 忘記這個記憶字（或剛寫入英文後的句子接字預測），讓它回到原來的次序。 */
     fun forget(text: String) {
+        if (composition.isEmpty() && englishNextWords.isNotEmpty()) {
+            engine()?.forgetEnglishNextWord(textBeforeCursor, text)
+            englishNextWords = engine()?.englishNextWords(textBeforeCursor).orEmpty()
+            publish()
+            return
+        }
         engine()?.forget(text, simplified = settings().engine.simplifiedChinese)
         refreshCandidates()
         publish()
@@ -461,6 +470,14 @@ class TypingSession(
     fun englishSuggestion(word: String) {
         clearFollowUps()
         writeEnglish(word, withSpace = true, kind = WriteKind.EnglishSuggestion)
+        finishAction()
+    }
+
+    /** 英文句子接字預測：直接寫入預測的下一個字並加一個空格，接著預測再下一個字。 */
+    fun englishNextWord(word: String) {
+        clearFollowUps()
+        val needSpace = textBeforeCursor.isNotEmpty() && !textBeforeCursor.last().isWhitespace()
+        writeEnglish(word, withSpace = true, kind = WriteKind.EnglishSuggestion, prependSpace = needSpace)
         finishAction()
     }
 
@@ -610,11 +627,27 @@ class TypingSession(
     }
 
     /** 把組字換成英文 word 寫入，可以在後面加一個空格。 */
-    private fun writeEnglish(word: String, withSpace: Boolean, kind: WriteKind = WriteKind.English) {
+    private fun writeEnglish(
+        word: String,
+        withSpace: Boolean,
+        kind: WriteKind = WriteKind.English,
+        prependSpace: Boolean = false,
+    ) {
         val typed = composition.toString()
+        val rawBefore = if (typed.isEmpty() || composing) {
+            textBeforeCursor
+        } else {
+            stripAppliedCompositionPrefix(textBeforeCursor, typed)
+        }
+        val phraseContext = when {
+            typed.isEmpty() -> rawBefore
+            rawBefore.endsWith(' ') -> rawBefore
+            else -> ""
+        }
         val trackSpace = withSpace && settings().smartSpaceRemoval
         val before = if (trackSpace) textBeforeCursor.takeLast(CONTEXT_LENGTH) else ""
-        val text = if (withSpace) "$word " else word
+        val prefix = if (prependSpace) " " else ""
+        val text = if (withSpace) "$prefix$word " else "$prefix$word"
         if (composing) {
             editor.commitText(text)
         } else if (word != typed) {
@@ -627,6 +660,13 @@ class TypingSession(
         appendLocalText(text)
         clearComposition()
         autoSpace = if (trackSpace) (before + text).takeLast(CONTEXT_LENGTH) else null
+        val engine = engine()
+        if (learning && settings().engine.rememberCandidates) engine?.recordEnglish(word, before = phraseContext)
+        englishNextWords = if (settings().engine.rememberCandidates && offerCompletions) {
+            engine?.englishNextWords(textBeforeCursor).orEmpty()
+        } else {
+            emptyList()
+        }
         onWrite(kind)
     }
 
@@ -680,7 +720,17 @@ class TypingSession(
                 .distinctBy { it.text }
         }
         val suggest = typed.isNotEmpty() && offerCompletions
-        completions = if (suggest) engine?.englishSuggestions(typed).orEmpty() else emptyList()
+        val rawBefore = if (composing) textBeforeCursor else stripAppliedCompositionPrefix(textBeforeCursor, typed)
+        val previousWords = if (rawBefore.endsWith(' ')) EnglishPhraseMemory.trailingWords(rawBefore) else emptyList()
+        completions = if (suggest) {
+            engine?.englishSuggestions(
+                typed,
+                useMemory = settings().engine.rememberCandidates,
+                previousWords = previousWords,
+            ).orEmpty()
+        } else {
+            emptyList()
+        }
         translations = if (suggest && settings().englishChinese) {
             engine?.translations(typed, simplified = settings().engine.simplifiedChinese).orEmpty()
         } else {
@@ -699,8 +749,9 @@ class TypingSession(
         return if (traditional != tail) keywords.emojiAfter(traditional) else direct
     }
 
-    /** 收起寫入之後候選列接着出的東西：聯想、Emoji 關鍵字的 Emoji 和相關符號；也收起改字時可以換上的字。 */
+    /** 收起寫入之後候選列接着出的東西：英文接字預測、聯想、Emoji 關鍵字的 Emoji 和相關符號；也收起改字時可以換上的字。 */
     private fun clearFollowUps() {
+        englishNextWords = emptyList()
         associations = emptyList()
         keywordEmoji = emptyList()
         fixChoices = null
@@ -790,11 +841,20 @@ class TypingSession(
         // 有組字的話，標點會跟在當英文寫入的字母後面，出半形。
         val smartPunctuation = !field.forcesHalfWidthPunctuation && typed.isEmpty()
         val before = if (smartPunctuation) textBeforeCursor else ""
+        val englishList = if (typed.isEmpty()) emptyList() else (listOf(typedEnglish()) + completions).distinct()
+        val rememberedEnglish = if (settings().engine.rememberCandidates) {
+            val eng = engine()
+            englishList.filterTo(HashSet()) { eng?.isRememberedEnglish(it) == true }
+        } else {
+            emptySet()
+        }
         state = KeyboardState(
             composition = typed,
             candidates = candidates,
             translations = translations,
-            englishSuggestions = if (typed.isEmpty()) emptyList() else (listOf(typedEnglish()) + completions).distinct(),
+            englishSuggestions = englishList,
+            rememberedEnglish = rememberedEnglish,
+            englishNextWords = englishNextWords,
             associations = associations,
             keywordEmoji = keywordEmoji,
             markTopCandidate = settings().spaceMode.marksTopCandidate && candidates.isNotEmpty(),

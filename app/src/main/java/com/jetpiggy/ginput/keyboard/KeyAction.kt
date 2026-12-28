@@ -29,6 +29,7 @@ sealed interface KeyAction {
     data object Shift : KeyAction
     data class PickCandidate(val text: String) : KeyAction
     data class PickEnglish(val word: String) : KeyAction
+    data class PickEnglishNextWord(val word: String) : KeyAction
     data class PickAssociation(val text: String) : KeyAction
 
     /** 英漢詞典的譯詞。 */
